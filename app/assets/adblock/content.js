@@ -175,9 +175,15 @@
         return -1;
     }
 
+    function proceduralNames() {
+        return [':matches-css-before(', ':matches-css-after(', ':matches-css(',
+            ':matches-attr(', ':matches-prop(', ':matches-path(', ':matches-media(',
+            ':has-text(', ':min-text-length(', ':upward(', ':xpath(', ':others(',
+            ':watch-attr('];
+    }
+
     function firstOperator(s) {
-        var names = [':has-text(', ':matches-attr(', ':matches-css(', ':matches-path(',
-            ':min-text-length(', ':upward(', ':xpath('];
+        var names = proceduralNames();
         var best = -1;
         for (var i = 0; i < names.length; i++) {
             var p = s.indexOf(names[i]);
@@ -188,8 +194,7 @@
 
     function parseOps(s) {
         var ops = [];
-        var names = [':has-text(', ':matches-attr(', ':matches-css(', ':matches-path(',
-            ':min-text-length(', ':upward(', ':xpath('];
+        var names = proceduralNames();
         var i = 0;
         while (i < s.length) {
             var found = -1;
@@ -309,20 +314,64 @@
             }
             return out;
         }
-        if (op.n === 'matches-css') {
+        if (op.n === 'matches-css' || op.n === 'matches-css-before' ||
+            op.n === 'matches-css-after') {
             var cssArg = stripOuterQuotes(op.a);
             var colon = cssArg.indexOf(':');
             if (colon < 0) return elements;
             var prop = cssArg.substring(0, colon).trim();
             var want = stripOuterQuotes(cssArg.substring(colon + 1));
             var re = asRegex(want);
+            var pseudo = op.n === 'matches-css-before' ? '::before' :
+                (op.n === 'matches-css-after' ? '::after' : null);
             for (i = 0; i < elements.length; i++) {
                 try {
-                    var got = window.getComputedStyle(elements[i])[prop];
+                    var got = window.getComputedStyle(elements[i], pseudo)[prop];
                     if (re ? re.test(got) : String(got).indexOf(want) >= 0) out.push(elements[i]);
                 } catch (e2) {}
             }
             return out;
+        }
+        if (op.n === 'matches-prop') {
+            var propArg = stripOuterQuotes(op.a);
+            var comma = propArg.indexOf(',');
+            var propName = (comma >= 0 ? propArg.substring(0, comma) : propArg).trim();
+            var wantProp = comma >= 0 ? stripOuterQuotes(propArg.substring(comma + 1).trim()) : null;
+            var propRe = wantProp ? asRegex(wantProp) : null;
+            for (i = 0; i < elements.length; i++) {
+                var propValue = null;
+                try {
+                    if (propName.indexOf('attr:') === 0) {
+                        propValue = elements[i].getAttribute(propName.substring(5));
+                    } else if (propName in elements[i]) {
+                        propValue = elements[i][propName];
+                    } else {
+                        propValue = elements[i].getAttribute(propName);
+                    }
+                } catch (e3) {}
+                if (wantProp == null) {
+                    if (propValue !== null && propValue !== undefined) out.push(elements[i]);
+                } else if (propRe ? propRe.test(String(propValue || '')) :
+                           String(propValue || '').indexOf(wantProp) >= 0) {
+                    out.push(elements[i]);
+                }
+            }
+            return out;
+        }
+        if (op.n === 'matches-media') {
+            try {
+                return window.matchMedia(stripOuterQuotes(op.a)).matches ? elements : [];
+            } catch (e4) {
+                return [];
+            }
+        }
+        if (op.n === 'others') {
+            return elements.length > 1 ? elements.slice(1) : [];
+        }
+        if (op.n === 'watch-attr') {
+            // The attribute watcher is not modeled; treat it as a pass-through filter so the
+            // rest of the selector still applies. The next MutationObserver pass re-evaluates.
+            return elements;
         }
         if (op.n === 'upward') {
             var arg = op.a.trim();
