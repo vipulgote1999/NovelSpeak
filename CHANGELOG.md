@@ -6,6 +6,13 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Local manga archives.** Open a CBZ or ZIP from the manga reader or a file manager and read
+  its images in natural page order. macOS metadata, hidden files and non-image entries are
+  ignored; pages are copied into a pruned cache under per-entry and total byte limits before
+  OCR and playback.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
