@@ -2,6 +2,9 @@ import app.novelspeak.adblock.AdBlockEngine
 import app.novelspeak.adblock.AdBlockSelfTest
 import app.novelspeak.adblock.FilterParser
 import app.novelspeak.adblock.PublicSuffixList
+import app.novelspeak.adblock.RequestInfo
+import app.novelspeak.adblock.ResourceType
+import app.novelspeak.adblock.UrlTools
 import java.io.File
 
 /**
@@ -15,7 +18,79 @@ fun main(args: Array<String>) {
     val base = if (args.isNotEmpty() && !args[0].startsWith("--")) args[0] else "app/assets/adblock"
     PublicSuffixList.load(File("$base/public_suffix_list.dat").readText())
 
+    var failures = 0
+    var checks = 0
+    fun check(name: String, ok: Boolean, detail: String = "") {
+        checks++
+        if (ok) println("PASS $name") else {
+            failures++
+            println("FAILED $name $detail")
+        }
+    }
+
     println(AdBlockSelfTest.run())
+
+    // Sec-Fetch-Dest is the reliable resource type in modern WebView; Accept is only a fallback.
+    check(
+        "type-dest-script",
+        UrlTools.typeFromHeaders("text/css", "https://x.example/a", "script") == ResourceType.SCRIPT
+    )
+    check(
+        "type-dest-style",
+        UrlTools.typeFromHeaders(null, "https://x.example/a", "style") == ResourceType.STYLESHEET
+    )
+    check(
+        "type-dest-image",
+        UrlTools.typeFromHeaders(null, "https://x.example/a", "image") == ResourceType.IMAGE
+    )
+    check(
+        "type-dest-font",
+        UrlTools.typeFromHeaders(null, "https://x.example/a", "font") == ResourceType.FONT
+    )
+    check(
+        "type-dest-iframe",
+        UrlTools.typeFromHeaders(null, "https://x.example/a", "iframe") == ResourceType.SUBDOCUMENT
+    )
+    check(
+        "type-dest-audio",
+        UrlTools.typeFromHeaders(null, "https://x.example/a", "audio") == ResourceType.MEDIA
+    )
+    check(
+        "type-dest-empty",
+        UrlTools.typeFromHeaders("text/html", "https://x.example/a", "empty") == ResourceType.OTHER
+    )
+    check(
+        "type-fallback-css",
+        UrlTools.typeFromHeaders("text/css", "https://x.example/a") == ResourceType.STYLESHEET
+    )
+    check(
+        "type-fallback-js",
+        UrlTools.typeFromHeaders(null, "https://x.example/app.js") == ResourceType.SCRIPT
+    )
+
+    // Hosts-file lines are translated into host-anchored block rules.
+    val hosts = FilterParser.parse(
+        listOf(
+            "0.0.0.0 ads.example.com",
+            "127.0.0.1 tracker.example.org",
+            "::1 bad.example.net",
+            ":: zero.example",
+            "0.0.0.0 first.hosts.example second.hosts.example",
+            "# 0.0.0.0 commented.example"
+        )
+    )
+    val hostsEngine = AdBlockEngine.build(hosts.network, hosts.cosmetic)
+    fun hostsBlocked(url: String): Boolean = hostsEngine.check(
+        RequestInfo(url, "https://news.example/", ResourceType.SCRIPT, "GET", false)
+    ).block
+    check("hosts-v4", hostsBlocked("https://ads.example.com/ad.js"))
+    check("hosts-v4-loopback", hostsBlocked("https://tracker.example.org/pixel"))
+    check("hosts-v6", hostsBlocked("https://bad.example.net/x"))
+    check("hosts-v6-any", hostsBlocked("https://zero.example/x"))
+    check("hosts-multi", hostsBlocked("https://first.hosts.example/x"))
+    check("hosts-multi-2", hostsBlocked("https://second.hosts.example/x"))
+    check("hosts-unrelated", !hostsBlocked("https://example.com/x"))
+    check("hosts-comment", !hostsBlocked("https://commented.example/x"))
 
     if (args.contains("--stats")) {
         val files = listOf(
@@ -66,4 +141,11 @@ fun main(args: Array<String>) {
         check(hide.contains("#reader-bottom")) { "target #reader-bottom slot was not hidden" }
         println("target-page probes: ok")
     }
+
+    println("$checks checks, $failures failure(s)")
+    if (failures > 0) {
+        println("$failures FAILURES")
+        kotlin.system.exitProcess(1)
+    }
+    println("ALL PASS")
 }
