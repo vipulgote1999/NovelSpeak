@@ -6,6 +6,8 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
 ### Added
 
 - **Manga page and text stay together.** The image-based reader now draws every OCR bubble
