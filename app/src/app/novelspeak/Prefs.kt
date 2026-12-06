@@ -176,6 +176,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(K_ADBLOCK_POPUPS, true)
         set(v) = sp.edit().putBoolean(K_ADBLOCK_POPUPS, v).apply()
 
+    /** Strip tracking query parameters from navigations using `$removeparam` rules. */
+    var adblockRemoveParams: Boolean
+        get() = sp.getBoolean(K_ADBLOCK_REMOVE_PARAMS, true)
+        set(v) = sp.edit().putBoolean(K_ADBLOCK_REMOVE_PARAMS, v).apply()
+
     /** Registrable domains where the reader explicitly disabled ad blocking. */
     val adblockAllowedSites: Set<String>
         get() = sp.getStringSet(K_ADBLOCK_ALLOW, emptySet()) ?: emptySet()
@@ -352,6 +357,7 @@ class Prefs(ctx: Context) {
         private const val K_ADBLOCK = "adblock_enabled"
         private const val K_ADBLOCK_COSMETIC = "adblock_cosmetic"
         private const val K_ADBLOCK_POPUPS = "adblock_popups"
+        private const val K_ADBLOCK_REMOVE_PARAMS = "adblock_remove_params"
         private const val K_ADBLOCK_ALLOW = "adblock_allow_sites"
         private const val K_NOTIFICATIONS_ASKED = "notifications_asked"
         private const val K_RECENT_URLS = "recent_urls"
