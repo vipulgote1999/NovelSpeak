@@ -36,7 +36,7 @@
   var BAD_DIR = /(thumb|thmb|avatar|icon|banner|sprite|emoji|profile|social|related|recommend)/i;
   var CHROME_NODE = /(logo|avatar|thumb|thmb|card|cover|banner|nav|header|footer|sidebar|related|recommend|splash|sprite|badge|emoji|comment|social|share)/i;
   var PAGE_HINT = /(page|chapter|manga|comic|panel|scan|raw|webtoon|episode)/i;
-  var IMG_EXT = /\.(png|jpe?g|webp|avif)(?:[?#][^\s"'<>\\]*)?$/i;
+  var IMG_EXT = /\.(png|jpe?g|webp|avif|gif)(?:[?#][^\s"'<>\\]*)?$/i;
 
   // These selectors are unambiguous page containers, so a lazy image is accepted even when
   // its height is not known until the browser decodes it (Tapas leaves height empty).
@@ -73,9 +73,9 @@
     return u.split('#')[0];
   }
 
-  function add(raw, width, height, alt, fromDom) {
+  function add(raw, width, height, alt, fromDom, allowNoExt) {
     var u = abs(raw);
-    if (!u || !IMG_EXT.test(u)) return null;
+    if (!u || (!allowNoExt && !IMG_EXT.test(u))) return null;
     if (BAD.test(u) || BAD.test(alt || '')) return null;
     var existing = candidates[u];
     if (!existing) {
@@ -151,8 +151,11 @@
   function isPageShape(w, h, url, alt) {
     // Real page slices are large. A 280x400 cover card is below this area threshold; viewer
     // pages on Webtoons/Tapas declare 700x1140 or 940x1280.
-    if (w >= 250 && h >= 250 && w * h >= 100000) return true;
-    if (w >= 400 && h >= 400) return true;
+    if (w >= 250 && h >= 250 && w * h >= 100000) {
+      // Small landscape images are usually chapter-slider thumbnails; a real double-page
+      // spread is large enough to clear the area check.
+      if (h >= w || w * h >= 300000) return true;
+    }
     // Lazy placeholders may have no usable dimensions yet. Keep an explicit page URL.
     if ((!w || !h) && PAGE_HINT.test(url + ' ' + (alt || ''))) return true;
     return false;
@@ -173,13 +176,23 @@
     var src = img.currentSrc || img.src || '';
     if (/^data:/i.test(src) || /(spacer|blank|pixel|loading)[.\-_]/i.test(src)) src = '';
     var srcset = bestSrcset(img.getAttribute('srcset'));
+    var dataSrcset = bestSrcset(img.getAttribute('data-srcset')) ||
+      bestSrcset(img.getAttribute('data-lazy-srcset'));
     return img.getAttribute('data-original') ||
+      img.getAttribute('data-original-src') ||
       img.getAttribute('data-src') ||
       img.getAttribute('data-lazy-src') ||
+      img.getAttribute('data-lazyload') ||
+      img.getAttribute('data-lazy') ||
+      img.getAttribute('data-full') ||
+      img.getAttribute('data-large') ||
+      img.getAttribute('data-image') ||
+      img.getAttribute('data-img') ||
+      img.getAttribute('data-pagespeed-lazy-src') ||
       img.getAttribute('data-url') ||
       img.getAttribute('data-echo') ||
       img.getAttribute('data-cfsrc') ||
-      srcset || src;
+      dataSrcset || srcset || src;
   }
 
   function collectDom() {
@@ -191,7 +204,8 @@
       var alt = img.getAttribute('alt') || '';
       var url = imageUrl(img);
       if (url && isPageShape(size.w, size.h, url, alt)) {
-        var candidate = add(url, size.w, size.h, alt, true);
+        var pageAlt = /\bpage\s+\d+\b/i.test(alt);
+        var candidate = add(url, size.w, size.h, alt, true, pageAlt);
         if (candidate) domCandidates.push({ candidate: candidate, node: img });
       }
 
@@ -243,7 +257,7 @@
         var url = imageUrl(img);
         if (!url) continue;
         if (!strong && !isPageShape(size.w, size.h, url, alt)) continue;
-        markViewer(add(url, size.w, size.h, alt, true));
+        markViewer(add(url, size.w, size.h, alt, true, strong));
       }
     }
     if (viewerUrls.length >= 3) return;
