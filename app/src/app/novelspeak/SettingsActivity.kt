@@ -783,6 +783,11 @@ class SettingsActivity : Activity() {
             "Refuse suspicious top-level ad landing domains",
             prefs.adblockPopups
         ) { prefs.adblockPopups = it }
+        toggleRow(
+            adblockCard, "Strip tracking parameters",
+            "Apply removeparam rules to links and address-bar loads",
+            prefs.adblockRemoveParams
+        ) { prefs.adblockRemoveParams = it }
         adblockCard.addView(note(AdBlocker.statusText()))
 
         val adblockActions = actionRow()
