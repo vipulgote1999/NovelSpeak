@@ -40,6 +40,13 @@ browser, complete Cloudflare's “Verify you are human” check once, then tap *
 saves the verified page as MHTML and uses the image bytes embedded in that snapshot, so OCR and
 playback run on local files rather than blocked CDN requests.
 
+## Local archives
+
+CBZ and ZIP chapters can be opened from the manga reader's **Open** action or from a file
+manager. The importer ignores macOS resource forks, hidden files and non-image entries, sorts
+pages naturally (`page2` before `page10`), and copies images into a pruned cache under
+per-entry and total byte limits. Folder/tree import is not supported yet.
+
 ## Regressions
 
 - `tools/manga-extract-test/` — headless Chromium fixtures for:
