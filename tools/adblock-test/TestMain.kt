@@ -94,7 +94,7 @@ fun main(args: Array<String>) {
 
     fun engineFor(vararg lines: String): AdBlockEngine {
         val p = FilterParser.parse(lines.toList())
-        return AdBlockEngine.build(p.network, p.cosmetic)
+        return AdBlockEngine.build(p.network, p.cosmetic, p.removeParams)
     }
 
     fun blocked(
@@ -165,6 +165,84 @@ fun main(args: Array<String>) {
     check("mp4-block", mp4Decision.block)
     check("mp4-target", mp4Decision.redirect == "mp4", "got=${mp4Decision.redirect}")
 
+    val remove = engineFor("*\$removeparam=utm_source")
+    check(
+        "removeparam-basic",
+        remove.cleanUrl(
+            "https://news.test/a?utm_source=x&id=2#frag",
+            "https://news.test/chapter"
+        ) == "https://news.test/a?id=2#frag"
+    )
+    check(
+        "removeparam-no-change",
+        remove.cleanUrl("https://news.test/a?id=2", "https://news.test/chapter") == null
+    )
+    check(
+        "removeparam-no-query",
+        remove.cleanUrl("https://news.test/a", "https://news.test/chapter") == null
+    )
+
+    val removeAll = engineFor("*\$removeparam")
+    check(
+        "removeparam-all",
+        removeAll.cleanUrl(
+            "https://news.test/a?utm_source=x&fbclid=y",
+            "https://news.test/chapter"
+        ) == "https://news.test/a"
+    )
+
+    val removeException = engineFor(
+        "*\$removeparam=fbclid",
+        "@@||keep.test^\$removeparam=fbclid"
+    )
+    check(
+        "removeparam-exception-news",
+        removeException.cleanUrl("https://news.test/a?fbclid=y&id=1", "https://news.test/") ==
+            "https://news.test/a?id=1"
+    )
+    check(
+        "removeparam-exception-keep",
+        removeException.cleanUrl("https://keep.test/a?fbclid=y&id=1", "https://keep.test/") == null
+    )
+
+    val removeRegex = engineFor("*\$removeparam=/^utm_/")
+    check(
+        "removeparam-regex",
+        removeRegex.cleanUrl(
+            "https://news.test/a?utm_source=x&utm_medium=y&id=1",
+            "https://news.test/"
+        ) == "https://news.test/a?id=1"
+    )
+
+    val removeInvert = engineFor("*\$removeparam=~keep")
+    check(
+        "removeparam-invert",
+        removeInvert.cleanUrl("https://news.test/a?a=1&keep=2", "https://news.test/") ==
+            "https://news.test/a?keep=2"
+    )
+
+    val removeDomain = engineFor("*\$removeparam=utm_source,domain=news.test")
+    check(
+        "removeparam-domain-hit",
+        removeDomain.cleanUrl("https://news.test/a?utm_source=x&id=1", "https://news.test/") ==
+            "https://news.test/a?id=1"
+    )
+    check(
+        "removeparam-domain-miss",
+        removeDomain.cleanUrl("https://other.test/a?utm_source=x&id=1", "https://other.test/") == null
+    )
+
+    val removeTo = engineFor("*\$removeparam=ref,to=cdn.test")
+    check(
+        "removeparam-to-hit",
+        removeTo.cleanUrl("https://cdn.test/a?ref=x&id=1", "https://news.test/") ==
+            "https://cdn.test/a?id=1"
+    )
+    check(
+        "removeparam-to-miss",
+        removeTo.cleanUrl("https://other.test/a?ref=x&id=1", "https://news.test/") == null
+    )
+
     if (args.contains("--stats")) {
         val files = listOf(
             "easylist.txt",
@@ -181,7 +259,7 @@ fun main(args: Array<String>) {
         val t0 = System.currentTimeMillis()
         val parsed = FilterParser.parse(lines)
         val t1 = System.currentTimeMillis()
-        val engine = AdBlockEngine.build(parsed.network, parsed.cosmetic)
+        val engine = AdBlockEngine.build(parsed.network, parsed.cosmetic, parsed.removeParams)
         val t2 = System.currentTimeMillis()
         println("parsed network=${parsed.network.size} cosmetic=${parsed.cosmetic.size} skipped=${parsed.skipped} in ${t1 - t0}ms")
         println("built in ${t2 - t1}ms")
