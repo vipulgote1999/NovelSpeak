@@ -17,7 +17,9 @@ class AdBlockEngine private constructor(
     private val regexBuckets: HashMap<String, Array<NetworkFilter>>,
     private val fallback: Array<NetworkFilter>,
     private val documentExceptionHosts: HashSet<String>,
+    private val genericblockHosts: HashSet<String>,
     private val popupRules: Array<NetworkFilter>,
+    private val redirectRules: Array<NetworkFilter>,
     private val cosmeticHostBuckets: HashMap<String, Array<CosmeticFilter>>,
     private val genericByKey: HashMap<String, Array<CosmeticFilter>>,
     private val genericAlways: Array<CosmeticFilter>,
@@ -40,6 +42,7 @@ class AdBlockEngine private constructor(
         val host = UrlTools.host(request.url) ?: return Decision.NONE
         val documentHost = UrlTools.host(documentUrl) ?: return Decision.NONE
         if (isDocumentAllowed(documentHost)) return Decision.NONE
+        val genericblock = isGenericblockAllowed(documentHost)
 
         val third = if (UrlTools.isThirdParty(request.url, documentUrl)) 1 else 0
         val lower = request.url.lowercase(Locale.US)
@@ -49,7 +52,7 @@ class AdBlockEngine private constructor(
         for (suffix in UrlTools.suffixes(host)) {
             val bucket = hostBuckets[suffix] ?: continue
             for (f in bucket) {
-                if (f.isGenerichide || f.isElemhide || f.isDocument) continue
+                if (!eligibleForBlock(f, genericblock)) continue
                 if (!evaluate(f, request, host, documentHost, third, lower)) continue
                 if (f.isException) {
                     if (exception == null) exception = f
@@ -65,7 +68,7 @@ class AdBlockEngine private constructor(
         for (token in tokens) {
             val bucket = tokenBuckets[token] ?: continue
             for (f in bucket) {
-                if (f.isGenerichide || f.isElemhide || f.isDocument) continue
+                if (!eligibleForBlock(f, genericblock)) continue
                 if (!evaluate(f, request, host, documentHost, third, lower)) continue
                 if (f.isException) {
                     if (exception == null) exception = f
@@ -86,7 +89,7 @@ class AdBlockEngine private constructor(
                 val bucket = regexBuckets[token.substring(0, 3)] ?: continue
                 for (f in bucket) {
                     if (!seen.add(f.id)) continue
-                    if (f.isGenerichide || f.isElemhide || f.isDocument) continue
+                    if (!eligibleForBlock(f, genericblock)) continue
                     if (!evaluate(f, request, host, documentHost, third, lower)) continue
                     if (f.isException) {
                         if (exception == null) exception = f
@@ -100,7 +103,7 @@ class AdBlockEngine private constructor(
         }
 
         for (f in fallback) {
-            if (f.isGenerichide || f.isElemhide || f.isDocument) continue
+            if (!eligibleForBlock(f, genericblock)) continue
             if (!evaluate(f, request, host, documentHost, third, lower)) continue
             if (f.isException) {
                 if (exception == null) exception = f
@@ -111,8 +114,54 @@ class AdBlockEngine private constructor(
             }
         }
 
-        if (block != null && exception == null) return Decision(true, block, block.redirect)
+        if (block != null && exception == null) {
+            val redirect = block.redirect
+                ?: redirectFor(request, host, documentHost, third, lower)
+            return Decision(true, block, redirect)
+        }
         return Decision.NONE
+    }
+
+    /**
+     * A `$redirect-rule=` filter never blocks by itself: it only supplies a surrogate when
+     * another network rule has already blocked the request.
+     */
+    private fun redirectFor(
+        request: RequestInfo,
+        host: String,
+        documentHost: String,
+        third: Int,
+        lower: String
+    ): String? {
+        for (f in redirectRules) {
+            if (!evaluate(f, request, host, documentHost, third, lower)) continue
+            val target = f.redirectRule ?: f.redirect ?: continue
+            return target
+        }
+        return null
+    }
+
+    private fun eligibleForBlock(f: NetworkFilter, genericblock: Boolean): Boolean {
+        if (f.redirectOnly) return false
+        if (f.isGenerichide || f.isElemhide || f.isDocument ||
+            f.isSpecifichide || f.isGenericblock
+        ) {
+            return false
+        }
+        if (genericblock && !f.isException && !f.isImportant &&
+            f.includeDomains == null && f.excludeDomains == null
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun isGenericblockAllowed(documentHost: String): Boolean {
+        if (genericblockHosts.isEmpty()) return false
+        for (suffix in UrlTools.suffixes(documentHost)) {
+            if (genericblockHosts.contains(suffix)) return true
+        }
+        return false
     }
 
     /**
@@ -162,6 +211,22 @@ class AdBlockEngine private constructor(
         if (!domainsMatch(f.includeDomains, documentHost, true)) return false
         if (!domainsMatch(f.excludeDomains, documentHost, false)) return false
 
+        if (f.toDomains != null && f.toDomains.isNotEmpty()) {
+            var matched = false
+            for (d in f.toDomains) {
+                if (UrlTools.domainMatches(host, d)) {
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) return false
+        }
+        if (f.denyallow != null) {
+            for (d in f.denyallow) {
+                if (UrlTools.domainMatches(host, d)) return false
+            }
+        }
+
         if (f.methods != 0) {
             val bit = methodBit(request.method)
             if (bit == 0 || (f.methods and bit) == 0) return false
@@ -205,7 +270,7 @@ class AdBlockEngine private constructor(
     private fun domainsMatch(domains: Array<String>?, documentHost: String, include: Boolean): Boolean {
         if (domains == null || domains.isEmpty()) return true
         for (d in domains) {
-            if (UrlTools.hostMatches(documentHost, d)) return include
+            if (UrlTools.domainMatches(documentHost, d)) return include
         }
         return !include
     }
@@ -227,11 +292,13 @@ class AdBlockEngine private constructor(
         val exceptions = LinkedHashSet<String>()
         var generichide = false
         var elemhide = false
+        var specifichide = false
 
         for (p in policies) {
             if (matchesAnyHost(host, p.hostnames) && !matchesAnyHost(host, p.excludeHostnames)) {
                 if (p.generichide) generichide = true
                 if (p.elemhide) elemhide = true
+                if (p.specifichide) specifichide = true
             }
         }
 
@@ -244,11 +311,13 @@ class AdBlockEngine private constructor(
             cosmeticHostBuckets[entity]?.forEach { if (it.isException) exceptions.add(it.selector) }
         }
 
-        for (suffix in UrlTools.suffixes(host)) {
-            collectCosmetic(cosmeticHostBuckets[suffix], host, hide, procedural, scriptlets, exceptions)
-        }
-        if (entity != null) {
-            collectCosmetic(cosmeticHostBuckets[entity], host, hide, procedural, scriptlets, exceptions)
+        if (!specifichide) {
+            for (suffix in UrlTools.suffixes(host)) {
+                collectCosmetic(cosmeticHostBuckets[suffix], host, hide, procedural, scriptlets, exceptions)
+            }
+            if (entity != null) {
+                collectCosmetic(cosmeticHostBuckets[entity], host, hide, procedural, scriptlets, exceptions)
+            }
         }
 
         if (!generichide && !elemhide) {
@@ -418,8 +487,13 @@ class AdBlockEngine private constructor(
             val tokenBuckets = HashMap<String, MutableList<NetworkFilter>>(1 shl 15)
             val regexBuckets = HashMap<String, MutableList<NetworkFilter>>(512)
             val fallback = ArrayList<NetworkFilter>(1024)
+            val redirectRules = ArrayList<NetworkFilter>(256)
             for (i in network.indices) {
                 val f = network[i]
+                if (f.redirectOnly) {
+                    redirectRules.add(f)
+                    continue
+                }
                 val h = f.hostname
                 if (h != null) {
                     hostBuckets.getOrPut(h) { ArrayList(4) }.add(f)
@@ -453,6 +527,7 @@ class AdBlockEngine private constructor(
 
             // 3. Site-wide document exceptions: @@||site^$document means "leave this site alone".
             val documentExceptions = HashSet<String>(256)
+            val genericblockHosts = HashSet<String>(64)
             val popup = ArrayList<NetworkFilter>(256)
             val cosmeticPolicies = ArrayList<CosmeticPolicy>(128)
             for (f in network) {
@@ -462,7 +537,11 @@ class AdBlockEngine private constructor(
                     if (h != null) documentExceptions.add(h)
                     f.includeDomains?.let { for (d in it) documentExceptions.add(d) }
                 }
-                if (f.isGenerichide || f.isElemhide) {
+                if (f.isException && f.isGenericblock) {
+                    f.hostname?.let { genericblockHosts.add(it) }
+                    f.includeDomains?.let { for (d in it) genericblockHosts.add(d) }
+                }
+                if (f.isGenerichide || f.isElemhide || f.isSpecifichide) {
                     val hosts = when {
                         f.hostname != null -> arrayOf(f.hostname!!)
                         f.includeDomains != null -> f.includeDomains!!
@@ -470,7 +549,13 @@ class AdBlockEngine private constructor(
                     }
                     if (hosts.isNotEmpty()) {
                         cosmeticPolicies.add(
-                            CosmeticPolicy(hosts, f.excludeDomains, f.isGenerichide, f.isElemhide)
+                            CosmeticPolicy(
+                                hosts,
+                                f.excludeDomains,
+                                f.isGenerichide,
+                                f.isElemhide,
+                                f.isSpecifichide
+                            )
                         )
                     }
                 }
@@ -524,7 +609,9 @@ class AdBlockEngine private constructor(
                 regexBuckets = freeze(regexBuckets),
                 fallback = fallback.toTypedArray(),
                 documentExceptionHosts = documentExceptions,
+                genericblockHosts = genericblockHosts,
                 popupRules = popup.toTypedArray(),
+                redirectRules = redirectRules.toTypedArray(),
                 cosmeticHostBuckets = freezeCosmetic(cosmeticHostBuckets),
                 genericByKey = freezeCosmetic(genericByKey),
                 genericAlways = genericAlways.toTypedArray(),
