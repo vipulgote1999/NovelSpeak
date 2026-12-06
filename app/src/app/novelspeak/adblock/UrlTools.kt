@@ -114,11 +114,23 @@ object UrlTools {
     }
 
     /**
-     * WebView exposes no MIME type on WebResourceRequest, so infer one from Accept and the path.
-     * The engine treats `types == 0` as "all network types", and rules with `$script` etc. only
-     * match when the inferred type agrees.
+     * Infer the resource type from `Sec-Fetch-Dest` first (available on modern WebView), then
+     * from Accept, then from the path. The engine treats `types == 0` as "all network types",
+     * and rules with `$script` etc. only match when the inferred type agrees.
      */
-    fun typeFromHeaders(accept: String?, url: String): Int {
+    fun typeFromHeaders(accept: String?, url: String, secFetchDest: String? = null): Int {
+        when (secFetchDest?.trim()?.lowercase(Locale.US)) {
+            "script" -> return ResourceType.SCRIPT
+            "style" -> return ResourceType.STYLESHEET
+            "image" -> return ResourceType.IMAGE
+            "font" -> return ResourceType.FONT
+            "iframe", "frame" -> return ResourceType.SUBDOCUMENT
+            "embed", "object" -> return ResourceType.OBJECT
+            "document" -> return ResourceType.DOCUMENT
+            "audio", "video", "track" -> return ResourceType.MEDIA
+            "empty" -> return ResourceType.OTHER
+            "worker", "sharedworker", "serviceworker" -> return ResourceType.SCRIPT
+        }
         val a = accept?.lowercase(Locale.US) ?: ""
         if (a.startsWith("text/css")) return ResourceType.STYLESHEET
         if (a.startsWith("image/")) return ResourceType.IMAGE
