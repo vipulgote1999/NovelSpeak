@@ -1748,7 +1748,7 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
                 request: WebResourceRequest?
             ): Boolean {
                 if (request == null) return false
-                if (AdBlocker.shouldOverride(request)) return true
+                if (AdBlocker.shouldOverride(request, web)) return true
                 // Never hand custom schemes (intent:, file:, content:, javascript:) from page
                 // content to the WebView. The address bar already normalizes those to search;
                 // links from an untrusted page must stay on the open web.
@@ -1964,7 +1964,8 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
     }
 
     private fun loadFromBar() {
-        val target = UrlInput.normalize(urlBar.text.toString()) ?: return
+        val rawTarget = UrlInput.normalize(urlBar.text.toString()) ?: return
+        val target = AdBlocker.cleanNavigation(rawTarget, web.url) ?: rawTarget
         hideKeyboard()
         urlBar.clearFocus()
         setEditingUi(false)
