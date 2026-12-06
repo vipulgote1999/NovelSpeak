@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.BackgroundColorSpan
@@ -27,6 +28,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.novelspeak.manga.MangaArchive
+import app.novelspeak.manga.MangaArchiveExtractor
 import app.novelspeak.manga.MangaCue
 import app.novelspeak.manga.MangaFeedView
 import app.novelspeak.manga.MangaOcr
@@ -101,7 +104,12 @@ class MangaReaderActivity : Activity(), Reader.Listener {
 
         val urls = intent.getStringArrayListExtra(EXTRA_IMAGE_URLS)
         val uriStr = intent.getStringExtra(EXTRA_IMAGE_URI)
+        val archiveStr = intent.getStringExtra(EXTRA_ARCHIVE_URI)
         when {
+            !archiveStr.isNullOrBlank() -> {
+                val uri = Uri.parse(archiveStr)
+                importArchive(uri, archiveDisplayName(uri) ?: "Manga archive.cbz")
+            }
             !urls.isNullOrEmpty() -> {
                 setPages(urls.map { MangaPageSource(it, referer) })
                 startSession()
@@ -280,13 +288,13 @@ class MangaReaderActivity : Activity(), Reader.Listener {
             setPadding(0, dp(2), 0, 0)
         }
         actions.addView(
-            textAction("Open", "Open manga page images") {
-                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                }
-                startActivityForResult(pick, REQ_PICK)
+            textAction("Open", "Open manga page images or an archive") {
+                AlertDialog.Builder(this)
+                    .setTitle("Open manga")
+                    .setItems(arrayOf("Page images", "CBZ / ZIP archive")) { _, which ->
+                        if (which == 0) pickPageImages() else pickArchive()
+                    }
+                    .show()
             }
         )
         actions.addView(
@@ -448,6 +456,133 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         } catch (t: Throwable) {
             statusView.text = "Sample load failed: ${t.message}"
             DiagLog.exception(this, "manga sample load failed", t)
+        }
+    }
+
+    private fun pickPageImages() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(pick, REQ_PICK)
+    }
+
+    private fun pickArchive() {
+        // Many file managers report .cbz as octet-stream or leave the MIME empty, so show all
+        // files and validate the chosen name/MIME after the picker returns.
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(pick, REQ_PICK_ARCHIVE)
+    }
+
+    private fun archiveDisplayName(uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path?.let { File(it).name }
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Copies the archive into the app cache, extracts its page images on a worker thread, then
+     * hands the files to the regular page session. Only the newest imports are kept.
+     */
+    private fun importArchive(uri: Uri, displayName: String) {
+        statusView.text = "Importing ${displayName.take(48)}…"
+        ocrButton.isEnabled = false
+        ocrButton.alpha = 0.5f
+        Thread {
+            val root = File(cacheDir, "manga-import")
+            val stamp = System.currentTimeMillis()
+            val incoming = File(root, "incoming-$stamp.cbz")
+            val outputDir = File(root, "chapter-$stamp")
+            var imported: app.novelspeak.manga.ExtractedMangaArchive? = null
+            var failure: String? = null
+            try {
+                if (!root.exists() && !root.mkdirs()) {
+                    throw java.io.IOException("manga import cache unavailable")
+                }
+                val copied = contentResolver.openInputStream(uri)?.use { input ->
+                    incoming.outputStream().use { output ->
+                        copyBounded(input, output, MAX_ARCHIVE_BYTES)
+                    }
+                } ?: false
+                if (!copied) {
+                    failure = "Archive is too large to import"
+                } else {
+                    imported = MangaArchiveExtractor.extract(
+                        incoming,
+                        outputDir,
+                        MangaArchive.titleFor(displayName)
+                    )
+                    if (imported == null) failure = "No page images found in that archive"
+                }
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "manga archive import failed", t)
+                failure = "Could not read that archive"
+            } finally {
+                incoming.delete()
+                pruneImports(root, outputDir)
+            }
+            val result = imported
+            val error = failure
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                ocrButton.isEnabled = pages.isNotEmpty()
+                ocrButton.alpha = if (pages.isNotEmpty()) 1f else 0.4f
+                if (result != null && result.pages.isNotEmpty()) {
+                    title = result.title
+                    titleView.text = result.title
+                    setPages(result.pages.map { MangaPageSource(Uri.fromFile(it).toString()) })
+                    statusView.text =
+                        "${result.pages.size} pages loaded from archive. Tap OCR + READ."
+                } else {
+                    val message = error ?: "No page images found in that archive"
+                    statusView.text = message
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun copyBounded(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        maxBytes: Long
+    ): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return true
+            total += read
+            if (total > maxBytes) return false
+            output.write(buffer, 0, read)
+        }
+    }
+
+    private fun pruneImports(root: File, keep: File) {
+        try {
+            val chapters = root.listFiles { file ->
+                file.isDirectory && file.name.startsWith("chapter-")
+            }?.sortedByDescending { it.lastModified() }?.filter { it != keep }.orEmpty()
+            chapters.drop(2).forEach { it.deleteRecursively() }
+            root.listFiles { file ->
+                file.isFile && file.name.startsWith("incoming-")
+            }?.forEach { it.delete() }
+        } catch (t: Throwable) {
         }
     }
 
@@ -906,7 +1041,14 @@ class MangaReaderActivity : Activity(), Reader.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PICK || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQ_PICK -> handlePickedImages(data)
+            REQ_PICK_ARCHIVE -> handlePickedArchive(data)
+        }
+    }
+
+    private fun handlePickedImages(data: Intent?) {
         val uris = ArrayList<Uri>()
         data?.clipData?.let { clip ->
             for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
@@ -923,6 +1065,27 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         }
         setPages(uris.map { MangaPageSource(it.toString()) })
         statusView.text = "${uris.size} page${if (uris.size == 1) "" else "s"} loaded. Tap OCR + READ."
+    }
+
+    private fun handlePickedArchive(data: Intent?) {
+        val uri = data?.data ?: return
+        val name = archiveDisplayName(uri)
+        val mime = try {
+            contentResolver.getType(uri)
+        } catch (t: Throwable) {
+            null
+        }
+        if (!MangaArchive.isArchiveName(name) && !MangaArchive.isArchiveMime(mime)) {
+            Toast.makeText(this, "Choose a .cbz or .zip archive", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (ignored: Throwable) {
+        }
+        importArchive(uri, name ?: "Manga archive.cbz")
     }
 
     private fun bumpSpeed(delta: Float) {
@@ -1012,6 +1175,9 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         /** A single page URI (file/content) for external launches. */
         const val EXTRA_IMAGE_URI = "manga_image_uri"
 
+        /** A CBZ/ZIP content or file URI to import on launch. */
+        const val EXTRA_ARCHIVE_URI = "manga_archive_uri"
+
         /** Chapter/page title shown in the top bar. */
         const val EXTRA_TITLE = "manga_title"
 
@@ -1019,5 +1185,7 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         const val EXTRA_REFERER = "manga_referer"
 
         private const val REQ_PICK = 42
+        private const val REQ_PICK_ARCHIVE = 43
+        private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
     }
 }
