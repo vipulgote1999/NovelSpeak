@@ -7,7 +7,11 @@
 #  2. logo/avatar images are rejected and pages come back in numeric page order;
 #  3. a Webtoons-style viewer (`img._images[data-url]`, declared width/height, placeholder src)
 #     yields every page in DOM order;
-#  4. a Tapas-style viewer (`img.content__img[data-src]`, unique CDN directories) does the same.
+#  4. a Tapas-style viewer (`img.content__img[data-src]`, unique CDN directories) does the same;
+#  5. a strong viewer container with extensionless `data-lazy-src` URLs keeps the pages and
+#     still rejects the site logo;
+#  6. a reader page with a chapter-slider carousel keeps the reader image and rejects the
+#     smaller landscape thumbnails.
 #
 # Needs a Chromium binary; set CHROME=/path/to/chrome if it is not "google-chrome".
 set -euo pipefail
@@ -17,7 +21,9 @@ DIR="$ROOT/tools/manga-extract-test"
 OUT="$(mktemp)"
 OUT_WT="$(mktemp)"
 OUT_TAPAS="$(mktemp)"
-trap 'rm -f "$OUT" "$OUT_WT" "$OUT_TAPAS"' EXIT
+OUT_LAZY="$(mktemp)"
+OUT_SLIDER="$(mktemp)"
+trap 'rm -f "$OUT" "$OUT_WT" "$OUT_TAPAS" "$OUT_LAZY" "$OUT_SLIDER"' EXIT
 
 if ! command -v "$CHROME" >/dev/null 2>&1; then
   echo "SKIP: Chromium binary not found ($CHROME)" >&2
@@ -101,4 +107,45 @@ if len(urls) != 4 or not all(urls[i].endswith(expected[i]) for i in range(4)):
 if any("logo" in u.lower() for u in urls):
     raise SystemExit("FAIL: Tapas logo leaked into pages")
 print("PASS: Tapas viewer stack recovered in DOM order")
+PY
+
+dump lazy.html "$OUT_LAZY"
+python3 - "$OUT_LAZY" <<'PY'
+import html
+import json
+import re
+import sys
+
+raw = open(sys.argv[1], encoding='utf-8').read()
+match = re.search(r'<pre id="out">(.*?)</pre>', raw, re.S)
+if not match:
+    raise SystemExit("FAIL: lazy fixture output not found")
+data = json.loads(html.unescape(match.group(1)).strip())
+urls = data.get("urls", [])
+expected = ["viewer/a", "viewer/b", "viewer/c"]
+if len(urls) != 3 or not all(urls[i].endswith(expected[i]) for i in range(3)):
+    raise SystemExit("FAIL: lazy viewer pages wrong: %s" % urls)
+if any("logo" in u.lower() for u in urls):
+    raise SystemExit("FAIL: lazy fixture logo leaked into pages")
+print("PASS: extensionless lazy viewer pages recovered in DOM order")
+PY
+
+dump slider.html "$OUT_SLIDER"
+python3 - "$OUT_SLIDER" <<'PY'
+import html
+import json
+import re
+import sys
+
+raw = open(sys.argv[1], encoding='utf-8').read()
+match = re.search(r'<pre id="out">(.*?)</pre>', raw, re.S)
+if not match:
+    raise SystemExit("FAIL: slider fixture output not found")
+data = json.loads(html.unescape(match.group(1)).strip())
+urls = data.get("urls", [])
+if len(urls) != 1 or not urls[0].endswith("viewer/reader.png"):
+    raise SystemExit("FAIL: expected only the reader image, got: %s" % urls)
+if any("slider" in u.lower() for u in urls):
+    raise SystemExit("FAIL: chapter-slider thumbnails leaked into pages")
+print("PASS: reader image kept and slider thumbnails rejected")
 PY
