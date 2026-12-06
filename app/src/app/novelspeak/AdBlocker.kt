@@ -435,7 +435,12 @@ object AdBlocker {
         if (url == null || !UrlTools.isHttpUrl(url)) return null
 
         return try {
-            val type = UrlTools.typeFromHeaders(request.requestHeaders?.get("Accept"), url)
+            val headers = request.requestHeaders
+            val type = UrlTools.typeFromHeaders(
+                headers?.get("Accept") ?: headers?.get("accept"),
+                url,
+                headers?.get("Sec-Fetch-Dest") ?: headers?.get("sec-fetch-dest")
+            )
             val decision = e.check(RequestInfo(url, documentUrl, type, request.method ?: "GET", false))
             if (!decision.block) return null
 
