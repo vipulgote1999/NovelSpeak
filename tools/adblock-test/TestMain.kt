@@ -243,6 +243,36 @@ fun main(args: Array<String>) {
         removeTo.cleanUrl("https://other.test/a?ref=x&id=1", "https://news.test/") == null
     )
 
+    val scriptlets = engineFor(
+        "example.com##+js(json-prune, ads)",
+        "example.com##+js(prevent-fetch, /ads\\.js/)",
+        "example.com##+js(prevent-xhr, tracker)",
+        "example.com##+js(no-setTimeout-if, /sponsor/)",
+        "example.com##+js(set-cookie, seen, 1)",
+        "example.com##+js(prevent-dialog, sponsored)"
+    ).cosmeticFor("example.com").scriptlets
+    check("scriptlet-json-prune", scriptlets.any { it.contains("JSON.parse") })
+    check("scriptlet-prevent-fetch", scriptlets.any { it.contains("window.fetch") })
+    check("scriptlet-prevent-xhr", scriptlets.any { it.contains("XMLHttpRequest") })
+    check("scriptlet-timer", scriptlets.any { it.contains("setTimeout") })
+    check("scriptlet-cookie", scriptlets.any { it.contains("document.cookie") })
+    check("scriptlet-dialog", scriptlets.any { it.contains("window.alert") })
+
+    val scriptletException = engineFor(
+        "example.com##+js(set-constant, ads, false)",
+        "example.com#@#+js(set-constant, ads, false)"
+    ).cosmeticFor("example.com")
+    check(
+        "scriptlet-exception",
+        scriptletException.scriptlets.none { it.contains("ads") }
+    )
+
+    val cosmeticException = engineFor(
+        "example.com##.ad-box",
+        "example.com#@#.ad-box"
+    ).cosmeticFor("example.com")
+    check("cosmetic-exception", !cosmeticException.hideSelectors.contains(".ad-box"))
+
     if (args.contains("--stats")) {
         val files = listOf(
             "easylist.txt",
