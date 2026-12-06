@@ -92,6 +92,79 @@ fun main(args: Array<String>) {
     check("hosts-unrelated", !hostsBlocked("https://example.com/x"))
     check("hosts-comment", !hostsBlocked("https://commented.example/x"))
 
+    fun engineFor(vararg lines: String): AdBlockEngine {
+        val p = FilterParser.parse(lines.toList())
+        return AdBlockEngine.build(p.network, p.cosmetic)
+    }
+
+    fun blocked(
+        engine: AdBlockEngine,
+        url: String,
+        doc: String = "https://news.test/chapter/1",
+        type: Int = ResourceType.SCRIPT
+    ): Boolean = engine.check(RequestInfo(url, doc, type, "GET", false)).block
+
+    val deny = engineFor("*\$script,third-party,denyallow=cdn.example")
+    check("denyallow-block", blocked(deny, "https://ads.test/x.js"))
+    check("denyallow-allow", !blocked(deny, "https://cdn.example/x.js"))
+    check("denyallow-unrelated", !blocked(deny, "https://cdn.example/x.js", "https://cdn.example/page"))
+
+    val toFrom = engineFor("*\$script,to=cdn.example,from=news.example")
+    check("to-from-hit", blocked(toFrom, "https://cdn.example/x.js", "https://news.example/chapter"))
+    check("to-miss", !blocked(toFrom, "https://other.example/x.js", "https://news.example/chapter"))
+    check("from-miss", !blocked(toFrom, "https://cdn.example/x.js", "https://other.example/chapter"))
+
+    val entity = engineFor("*\$script,domain=example.*")
+    check("entity-domain-hit", blocked(entity, "https://ads.test/x.js", "https://news.example.co.uk/chapter"))
+    check("entity-domain-miss", !blocked(entity, "https://ads.test/x.js", "https://news.other.test/chapter"))
+
+    val genericblock = engineFor(
+        "@@||news.example^\$genericblock",
+        "||ads.test^\$script"
+    )
+    check("genericblock-off", !blocked(genericblock, "https://ads.test/x.js", "https://news.example/chapter"))
+    check("genericblock-other", blocked(genericblock, "https://ads.test/x.js", "https://other.example/chapter"))
+
+    val specifichide = engineFor(
+        "@@||news.example^\$specifichide",
+        "news.example##.specific-ad",
+        "##.generic-ad"
+    )
+    val cosmetic = specifichide.cosmeticFor("news.example")
+    check("specifichide-removed", !cosmetic.hideSelectors.contains(".specific-ad"))
+    check(
+        "specifichide-generic-kept",
+        specifichide.genericSelectorsFor(listOf("generic-ad"), emptyList(), "news.example")
+            .contains(".generic-ad")
+    )
+
+    val redirectRule = engineFor(
+        "||ads.test^\$script",
+        "||ads.test^\$script,redirect-rule=noop.js"
+    )
+    val redirectDecision = redirectRule.check(
+        RequestInfo("https://ads.test/x.js", "https://news.test/chapter", ResourceType.SCRIPT, "GET", false)
+    )
+    check("redirect-rule-block", redirectDecision.block)
+    check("redirect-rule-target", redirectDecision.redirect == "noop.js", "got=${redirectDecision.redirect}")
+
+    val redirectOnly = engineFor("||ads.test^\$script,redirect-rule=noop.js")
+    check("redirect-rule-alone", !blocked(redirectOnly, "https://ads.test/x.js"))
+
+    val empty = engineFor("||ads.test^\$script,empty")
+    val emptyDecision = empty.check(
+        RequestInfo("https://ads.test/x.js", "https://news.test/chapter", ResourceType.SCRIPT, "GET", false)
+    )
+    check("empty-block", emptyDecision.block)
+    check("empty-target", emptyDecision.redirect == "empty", "got=${emptyDecision.redirect}")
+
+    val mp4 = engineFor("||ads.test^\$media,mp4")
+    val mp4Decision = mp4.check(
+        RequestInfo("https://ads.test/x.mp4", "https://news.test/chapter", ResourceType.MEDIA, "GET", false)
+    )
+    check("mp4-block", mp4Decision.block)
+    check("mp4-target", mp4Decision.redirect == "mp4", "got=${mp4Decision.redirect}")
+
     if (args.contains("--stats")) {
         val files = listOf(
             "easylist.txt",
