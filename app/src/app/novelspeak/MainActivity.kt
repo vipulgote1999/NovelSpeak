@@ -81,6 +81,7 @@ import app.novelspeak.library.LibraryStore
 import app.novelspeak.library.PrefsLibraryStorage
 import app.novelspeak.library.ReadingStats
 import kotlin.math.min
+import app.novelspeak.manga.MangaArchive
 import app.novelspeak.manga.MangaDexResolver
 import app.novelspeak.manga.MangaHtmlResolver
 import app.novelspeak.manga.MangaProvider
@@ -3795,6 +3796,10 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
                 importDocument(data, mime)
                 return
             }
+            if (isMangaArchive(data, mime)) {
+                openMangaArchive(data)
+                return
+            }
             // Library row tap and shared links are the only intents allowed to drive the
             // WebView. An exported activity must never turn an arbitrary `content:`/`file:`/
             // `javascript:` URI from another app into a page load.
@@ -3823,6 +3828,24 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             }
         }
         openLastPosition()
+    }
+
+    private fun isMangaArchive(uri: Uri, mime: String): Boolean {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "content" && scheme != "file") return false
+        val name = uri.lastPathSegment ?: uri.path ?: ""
+        return MangaArchive.isArchiveMime(mime) || MangaArchive.isArchiveName(name)
+    }
+
+    private fun openMangaArchive(uri: Uri) {
+        hideHome()
+        val name = uri.lastPathSegment ?: uri.path?.substringAfterLast('/') ?: ""
+        val title = MangaArchive.titleFor(name)
+        val intent = Intent(this, MangaReaderActivity::class.java).apply {
+            putExtra(MangaReaderActivity.EXTRA_ARCHIVE_URI, uri.toString())
+            putExtra(MangaReaderActivity.EXTRA_TITLE, title)
+        }
+        startActivity(intent)
     }
 
     private fun isWebUri(uri: Uri?): Boolean {
