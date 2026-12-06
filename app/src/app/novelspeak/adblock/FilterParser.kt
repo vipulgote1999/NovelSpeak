@@ -43,8 +43,13 @@ object FilterParser {
         var popup = false
         var document = false
         var redirect: String? = null
+        var redirectRule: String? = null
         var includeDomains: MutableList<String>? = null
         var excludeDomains: MutableList<String>? = null
+        var toDomains: MutableList<String>? = null
+        var denyallow: MutableList<String>? = null
+        var specifichide = false
+        var genericblock = false
         var methods = 0
     }
 
@@ -332,6 +337,8 @@ object FilterParser {
             thirdParty = opts.thirdParty,
             includeDomains = opts.includeDomains?.toTypedArray(),
             excludeDomains = opts.excludeDomains?.toTypedArray(),
+            toDomains = opts.toDomains?.toTypedArray(),
+            denyallow = opts.denyallow?.toTypedArray(),
             types = opts.types,
             excludedTypes = opts.excludedTypes,
             methods = opts.methods,
@@ -339,7 +346,11 @@ object FilterParser {
             isDocument = opts.document,
             isGenerichide = opts.generichide,
             isElemhide = opts.elemhide,
+            isSpecifichide = opts.specifichide,
+            isGenericblock = opts.genericblock,
             redirect = opts.redirect,
+            redirectRule = opts.redirectRule,
+            redirectOnly = opts.redirectRule != null && opts.redirect == null,
             badfilter = opts.badfilter,
             canonicalHash = fnv1a(canonical)
         )
@@ -425,16 +436,68 @@ object FilterParser {
                         }
                     }
                 }
-                "redirect", "redirect-rule" -> {
+                "redirect" -> {
                     if (neg || value.isEmpty()) return null
                     o.redirect = value.substringBefore(':')
+                }
+                "redirect-rule" -> {
+                    if (neg || value.isEmpty()) return null
+                    o.redirectRule = value.substringBefore(':')
+                }
+                "denyallow" -> {
+                    if (neg || value.isEmpty()) return null
+                    for (d in value.split('|')) {
+                        val dom = d.trim().lowercase(Locale.US)
+                        if (dom.isEmpty()) continue
+                        if (o.denyallow == null) o.denyallow = ArrayList()
+                        o.denyallow!!.add(dom)
+                    }
+                }
+                "to" -> {
+                    if (neg || value.isEmpty()) return null
+                    for (d in value.split('|')) {
+                        val dom = d.trim().lowercase(Locale.US)
+                        if (dom.isEmpty() || dom.startsWith("~")) continue
+                        if (o.toDomains == null) o.toDomains = ArrayList()
+                        o.toDomains!!.add(dom)
+                    }
+                }
+                "from" -> {
+                    if (value.isEmpty()) return null
+                    for (d in value.split('|')) {
+                        var dom = d.trim().lowercase(Locale.US)
+                        if (dom.isEmpty()) continue
+                        if (dom.startsWith("~")) {
+                            dom = dom.substring(1)
+                            if (dom.isEmpty()) continue
+                            if (o.excludeDomains == null) o.excludeDomains = ArrayList()
+                            o.excludeDomains!!.add(dom)
+                        } else {
+                            if (o.includeDomains == null) o.includeDomains = ArrayList()
+                            o.includeDomains!!.add(dom)
+                        }
+                    }
+                }
+                "genericblock" -> {
+                    if (neg) return null
+                    o.genericblock = true
+                }
+                "specifichide" -> {
+                    if (neg) return null
+                    o.specifichide = true
+                }
+                "empty" -> {
+                    if (!neg) o.redirect = "empty"
+                }
+                "mp4" -> {
+                    if (!neg) o.redirect = "mp4"
                 }
                 "all" -> o.types = if (neg) o.types else ResourceType.ALL
                 "network" -> o.types = if (neg) o.types else ResourceType.NETWORK
                 // Options that change response semantics we cannot reproduce in a WebView.
-                "removeparam", "csp", "denyallow", "inline-script", "inline-font", "webrtc",
+                "removeparam", "csp", "inline-script", "inline-font", "webrtc",
                 "stealth", "sitekey", "app", "header", "permissions", "replace", "urltransform",
-                "uritransform", "genericblock", "specifichide", "to", "from", "empty", "mp4", "noop" -> return null
+                "uritransform", "noop" -> return null
                 else -> return null
             }
         }
