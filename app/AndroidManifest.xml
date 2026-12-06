@@ -62,6 +62,20 @@
                 <data android:mimeType="application/epub+zip" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
+            <!-- Open a CBZ/ZIP manga archive from another app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/zip" />
+                <data android:scheme="content" android:mimeType="application/vnd.comicbook+zip" />
+                <data android:scheme="content" android:mimeType="application/x-cbz" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" android:pathPattern=".*\.cbz" />
+                <data android:scheme="file" android:pathPattern=".*\.zip" />
+            </intent-filter>
         </activity>
 
         <activity
