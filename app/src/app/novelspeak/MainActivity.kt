@@ -1969,6 +1969,19 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
         setEditingUi(false)
         dismissSuggestions()
         val mangaKind = MangaProvider.detect(target)
+        if (mangaKind == MangaProvider.Kind.ANIMEPLANET) {
+            // Anime-Planet's reader is behind a Cloudflare verification. Load it in the WebView
+            // so the user can complete the check; the Manga action then captures the images
+            // through the verified page instead of making an HTTP request.
+            hideHome()
+            try {
+                web.loadUrl(target)
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "loadUrl failed target=$target", t)
+                Toast.makeText(this, "Could not open that address", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (mangaKind != MangaProvider.Kind.GENERIC) {
             hideHome()
             resolveMangaProvider(target, mangaKind, fromBar = true)
@@ -2534,6 +2547,10 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             "manga provider=$kind chapter=${MangaProvider.mangaDexChapterId(pageUrl) ?: "none"} " +
                 "url=${pageUrl.take(140)}"
         )
+        if (kind == MangaProvider.Kind.ANIMEPLANET) {
+            extractAnimePlanetChapter(pageUrl)
+            return
+        }
         if (kind != MangaProvider.Kind.GENERIC) {
             resolveMangaProvider(pageUrl, kind, fromBar = false)
             return
@@ -2553,6 +2570,8 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             MangaProvider.Kind.MANGADEX -> "Resolving MangaDex chapter…"
             MangaProvider.Kind.WEBTOONS -> "Reading Webtoons chapter…"
             MangaProvider.Kind.TAPAS -> "Reading Tapas episode…"
+            MangaProvider.Kind.WEEBCENTRAL -> "Reading WeebCentral chapter…"
+            MangaProvider.Kind.COMIZY -> "Reading Comizy chapter…"
             else -> "Resolving manga chapter…"
         }
         statusView.text = progress
@@ -2568,7 +2587,10 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
                     MangaProvider.Kind.MANGADEX -> MangaDexResolver
                         .resolve(MangaProvider.mangaDexChapterId(pageUrl)!!)
                         ?.let { it.title to it.urls }
-                    MangaProvider.Kind.WEBTOONS, MangaProvider.Kind.TAPAS ->
+                    MangaProvider.Kind.WEBTOONS,
+                    MangaProvider.Kind.TAPAS,
+                    MangaProvider.Kind.WEEBCENTRAL,
+                    MangaProvider.Kind.COMIZY ->
                         MangaHtmlResolver.resolve(kind, pageUrl, cookie)
                             ?.let { it.title to it.urls }
                     else -> null
@@ -2607,6 +2629,200 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             }
         }.start()
     }
+
+    /**
+     * Anime-Planet hosts pages on a Cloudflare-protected CDN and does not send CORS headers for
+     * every publisher. The verified WebView already has the rendered images, though, and
+     * `saveWebArchive` captures their bytes in MHTML. Use that snapshot instead of making an
+     * HTTP request that Cloudflare rejects.
+     */
+    private fun extractAnimePlanetChapter(pageUrl: String) {
+        if (mangaExtractionRunning) return
+        mangaExtractionRunning = true
+        statusView.text = "Reading Anime-Planet pages…"
+        web.evaluateJavascript(
+            """
+            (function () {
+              var area = document.querySelector('.ChapterReader--readerArea');
+              var urls = area ? Array.prototype.map.call(area.querySelectorAll('img'), function (img) {
+                return img.currentSrc || img.src || img.getAttribute('data-src') || '';
+              }).filter(Boolean) : [];
+              var unique = [];
+              for (var i = 0; i < urls.length; i++) {
+                if (unique.indexOf(urls[i]) < 0) unique.push(urls[i]);
+              }
+              var heading = document.querySelector('h1');
+              return {
+                title: heading ? heading.textContent.trim() : document.title,
+                urls: unique
+              };
+            })();
+            """.trimIndent()
+        ) { value ->
+            if (isFinishing || isDestroyed) {
+                mangaExtractionRunning = false
+                return@evaluateJavascript
+            }
+            val info = try {
+                if (value.isNullOrBlank() || value == "null") null
+                else org.json.JSONObject(value)
+            } catch (t: Throwable) {
+                null
+            }
+            val arr = info?.optJSONArray("urls")
+            val urls = ArrayList<String>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val url = arr.optString(i)
+                    if (url.startsWith("http://") || url.startsWith("https://")) urls.add(url)
+                }
+            }
+            if (urls.isEmpty()) {
+                mangaExtractionRunning = false
+                statusView.text =
+                    "No Anime-Planet reader pages found — complete the browser check first"
+                return@evaluateJavascript
+            }
+            saveAnimePlanetArchive(pageUrl, info?.optString("title").orEmpty(), urls)
+        }
+    }
+
+    private fun saveAnimePlanetArchive(
+        pageUrl: String,
+        title: String,
+        urls: List<String>
+    ) {
+        val dir = java.io.File(cacheDir, "anime-planet")
+        if (!dir.exists() && !dir.mkdirs()) {
+            mangaExtractionRunning = false
+            statusView.text = "Could not store Anime-Planet pages"
+            return
+        }
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        dir.listFiles()?.forEach { old ->
+            if (old.isFile && old.lastModified() < cutoff) old.delete()
+        }
+        val archive = java.io.File(dir, "chapter-${System.currentTimeMillis()}.mhtml")
+        try {
+            web.saveWebArchive(
+                archive.absolutePath,
+                false,
+                android.webkit.ValueCallback<String> { saved ->
+                    if (saved.isNullOrBlank()) {
+                        mangaExtractionRunning = false
+                        statusView.text = "Anime-Planet page capture failed"
+                    } else {
+                        Thread {
+                            val pages = extractAnimePlanetMhtml(java.io.File(saved), urls)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) {
+                                    mangaExtractionRunning = false
+                                    return@runOnUiThread
+                                }
+                                mangaExtractionRunning = false
+                                if (pages.isEmpty()) {
+                                    statusView.text =
+                                        "Anime-Planet pages could not be captured — tap Manga after verification"
+                                } else {
+                                    val finalTitle =
+                                        cleanMangaTitle(title, web.title ?: "Anime-Planet chapter")
+                                    DiagLog.line(
+                                        this,
+                                        "anime-planet pages=${pages.size} title=\"${finalTitle.take(80)}\""
+                                    )
+                                    openMangaReader(
+                                        pages.map { Uri.fromFile(it).toString() },
+                                        finalTitle,
+                                        pageUrl
+                                    )
+                                }
+                            }
+                        }.start()
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            archive.delete()
+            mangaExtractionRunning = false
+            DiagLog.exception(this, "anime-planet archive failed", t)
+            statusView.text = "Anime-Planet page capture failed"
+        }
+    }
+
+    /** Extracts ordered hosted-chapter image parts from the WebView MHTML snapshot. */
+    private fun extractAnimePlanetMhtml(
+        archive: java.io.File,
+        urls: List<String>
+    ): List<java.io.File> {
+        val dir = archive.parentFile ?: return emptyList()
+        val text = try {
+            archive.readText(Charsets.ISO_8859_1)
+        } catch (t: Throwable) {
+            archive.delete()
+            return emptyList()
+        }
+        archive.delete()
+        val headerEnd = text.indexOf("\r\n\r\n").takeIf { it >= 0 }
+            ?: text.indexOf("\n\n").takeIf { it >= 0 }
+            ?: return emptyList()
+        val boundary = Regex("""(?i)boundary\s*=\s*"?([^";\r\n]+)""")
+            .find(text.substring(0, headerEnd))?.groupValues?.get(1) ?: return emptyList()
+        val parts = text.split("--$boundary")
+        val byUrl = HashMap<String, Pair<String, String>>()
+        for (rawPart in parts) {
+            val part = rawPart.removePrefix("\r\n").removePrefix("\n")
+            val crlf = part.indexOf("\r\n\r\n")
+            val lf = part.indexOf("\n\n")
+            val header: String
+            val body: String
+            when {
+                crlf >= 0 -> {
+                    header = part.substring(0, crlf)
+                    body = part.substring(crlf + 4)
+                }
+                lf >= 0 -> {
+                    header = part.substring(0, lf)
+                    body = part.substring(lf + 2)
+                }
+                else -> continue
+            }
+            val location = mhtmlHeader(header, "Content-Location") ?: continue
+            val type = mhtmlHeader(header, "Content-Type") ?: continue
+            if (!type.startsWith("image/", ignoreCase = true)) continue
+            val encoding = mhtmlHeader(header, "Content-Transfer-Encoding").orEmpty()
+            byUrl[location] = body.trimEnd('\r', '\n') to encoding
+        }
+        val out = ArrayList<java.io.File>()
+        urls.forEachIndexed { index, url ->
+            val entry = byUrl[url] ?: return@forEachIndexed
+            val (body, encoding) = entry
+            val bytes = try {
+                if (encoding.equals("base64", ignoreCase = true) || encoding.isEmpty()) {
+                    android.util.Base64.decode(
+                        body.filterNot { it.isWhitespace() },
+                        android.util.Base64.DEFAULT
+                    )
+                } else {
+                    body.toByteArray(Charsets.ISO_8859_1)
+                }
+            } catch (t: Throwable) {
+                null
+            } ?: return@forEachIndexed
+            if (bytes.isEmpty()) return@forEachIndexed
+            val file = java.io.File(dir, "page-${System.currentTimeMillis()}-$index.jpg")
+            try {
+                file.writeBytes(bytes)
+                out.add(file)
+            } catch (t: Throwable) {
+                file.delete()
+            }
+        }
+        return out
+    }
+
+    private fun mhtmlHeader(headers: String, name: String): String? =
+        Regex("""(?im)^${Regex.escape(name)}\s*:\s*(.+?)\s*$""")
+            .find(headers)?.groupValues?.get(1)?.trim()
 
     /** Generic DOM/payload scan used by every provider without a dedicated API adapter. */
     private fun startGenericMangaExtraction(pageUrl: String) {
