@@ -15,7 +15,8 @@ object FilterParser {
     class ParseResult(
         @JvmField val network: List<NetworkFilter>,
         @JvmField val cosmetic: List<CosmeticFilter>,
-        @JvmField val skipped: Int
+        @JvmField val skipped: Int,
+        @JvmField val removeParams: List<RemoveParamFilter> = emptyList()
     )
 
     private val KNOWN_OPTIONS = HashSet<String>(64).apply {
@@ -50,18 +51,30 @@ object FilterParser {
         var denyallow: MutableList<String>? = null
         var specifichide = false
         var genericblock = false
+        var removeparam: String? = null
         var methods = 0
     }
 
     fun parse(lines: List<String>, firstId: Int = 1): ParseResult {
         val network = ArrayList<NetworkFilter>(lines.size / 2)
         val cosmetic = ArrayList<CosmeticFilter>(lines.size / 4)
+        val removeParams = ArrayList<RemoveParamFilter>(lines.size / 64)
         var skipped = 0
         var id = firstId
 
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) continue
+            if (hasRemoveParamOption(line)) {
+                val r = parseRemoveParam(line, id)
+                if (r == null) {
+                    skipped++
+                } else {
+                    removeParams.add(r)
+                    id++
+                }
+                continue
+            }
             val hostsDomains = hostsFileDomains(line)
             if (hostsDomains != null) {
                 for (domain in hostsDomains) {
@@ -95,7 +108,7 @@ object FilterParser {
         for (f in network) if (f.badfilter) badHashes.add(f.canonicalHash)
         val kept = if (badHashes.isEmpty()) network else network.filter { it.canonicalHash !in badHashes }
 
-        return ParseResult(kept, cosmetic, skipped)
+        return ParseResult(kept, cosmetic, skipped, removeParams)
     }
 
     // ---------------------------------------------------------------- cosmetic
@@ -275,6 +288,73 @@ object FilterParser {
             out.add(domain)
         }
         return out.ifEmpty { null }
+    }
+
+    private fun hasRemoveParamOption(line: String): Boolean {
+        val idx = line.lastIndexOf('$')
+        if (idx <= 0 || idx == line.length - 1) return false
+        for (raw in line.substring(idx + 1).split(',')) {
+            val key = raw.trim().substringBefore('=').removePrefix("~").lowercase(Locale.US)
+            if (key == "removeparam") return true
+        }
+        return false
+    }
+
+    /**
+     * Parses a `$removeparam=` rule. The URL-pattern half is parsed through the normal network
+     * parser (with the removeparam option removed) so domain/type/third-party semantics are
+     * shared, not duplicated.
+     */
+    private fun parseRemoveParam(line: String, id: Int): RemoveParamFilter? {
+        var s = line
+        var isException = false
+        if (s.startsWith("@@")) {
+            isException = true
+            s = s.substring(2)
+        }
+        val split = splitOptions(s) ?: return null
+        val patternPart = split.first.ifEmpty { "*" }
+        val tail = split.second ?: return null
+        val opts = parseOptions(tail) ?: return null
+        val rawParam = opts.removeparam ?: return null
+
+        val keptOptions = tail.split(',').filter { option ->
+            option.trim().substringBefore('=').removePrefix("~").lowercase(Locale.US) !=
+                "removeparam"
+        }
+        val matcherLine = patternPart +
+            if (keptOptions.isEmpty()) "" else "$" + keptOptions.joinToString(",")
+        val matcher = parseNetwork(matcherLine, id) ?: return null
+
+        var invert = false
+        var paramText = rawParam
+        if (paramText.startsWith("~")) {
+            invert = true
+            paramText = paramText.substring(1)
+        }
+
+        if (paramText == "*") paramText = ""
+
+        var isRegex = false
+        var matchCase = opts.matchCase
+        if (paramText.length >= 2 && paramText.startsWith("/") && paramText.lastIndexOf('/') > 0) {
+            val last = paramText.lastIndexOf('/')
+            val flags = paramText.substring(last + 1)
+            isRegex = true
+            // uBO regex filters are case-sensitive unless the `i` flag is present.
+            matchCase = !flags.contains('i')
+            paramText = paramText.substring(1, last).replace("\\,", ",")
+        }
+
+        return RemoveParamFilter(
+            raw = line,
+            matcher = matcher,
+            param = if (paramText.isEmpty()) null else paramText,
+            isRegex = isRegex,
+            invert = invert,
+            isException = isException,
+            matchCase = matchCase
+        )
     }
 
     private fun parseNetwork(line: String, id: Int): NetworkFilter? {
@@ -492,10 +572,15 @@ object FilterParser {
                 "mp4" -> {
                     if (!neg) o.redirect = "mp4"
                 }
+                "removeparam" -> {
+                    if (neg) return null
+                    // `$removeparam` without a value removes every query parameter.
+                    o.removeparam = if (eq >= 0) value else "*"
+                }
                 "all" -> o.types = if (neg) o.types else ResourceType.ALL
                 "network" -> o.types = if (neg) o.types else ResourceType.NETWORK
                 // Options that change response semantics we cannot reproduce in a WebView.
-                "removeparam", "csp", "inline-script", "inline-font", "webrtc",
+                "csp", "inline-script", "inline-font", "webrtc",
                 "stealth", "sitekey", "app", "header", "permissions", "replace", "urltransform",
                 "uritransform", "noop" -> return null
                 else -> return null
