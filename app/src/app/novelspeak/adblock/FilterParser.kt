@@ -57,6 +57,19 @@ object FilterParser {
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) continue
+            val hostsDomains = hostsFileDomains(line)
+            if (hostsDomains != null) {
+                for (domain in hostsDomains) {
+                    val n = parseNetwork("||$domain^", id)
+                    if (n == null) {
+                        skipped++
+                    } else {
+                        network.add(n)
+                        id++
+                    }
+                }
+                continue
+            }
             val sep = cosmeticSeparator(line)
             if (sep != null) {
                 val c = parseCosmetic(line, sep)
@@ -230,6 +243,34 @@ object FilterParser {
         c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-'
 
     // ---------------------------------------------------------------- network
+
+    /**
+     * Hosts-file syntax used by several lists:
+     * `0.0.0.0 ads.example.com`, `127.0.0.1 tracker.example`, `::1 bad.example` and `:: domain`.
+     * Returns every well-formed hostname on the line, or null when this is not a hosts entry.
+     */
+    private fun hostsFileDomains(line: String): List<String>? {
+        val space = line.indexOfAny(charArrayOf(' ', '\t'))
+        if (space <= 0) return null
+        val address = line.substring(0, space)
+        if (address != "0.0.0.0" && address != "127.0.0.1" &&
+            address != "::1" && address != "::"
+        ) {
+            return null
+        }
+        val out = ArrayList<String>(1)
+        for (token in line.substring(space + 1).trim().split(Regex("\\s+"))) {
+            if (token.isEmpty()) continue
+            if (token.startsWith("#")) break
+            val domain = token.trim().lowercase(Locale.US)
+            if (domain.isEmpty() || domain == "localhost" || domain == "localhost.localdomain") continue
+            if (domain.any { it == '/' || it == ':' || it == '#' || it == '*' || it == '?' || it == '=' }) {
+                return null
+            }
+            out.add(domain)
+        }
+        return out.ifEmpty { null }
+    }
 
     private fun parseNetwork(line: String, id: Int): NetworkFilter? {
         var s = line
