@@ -406,14 +406,18 @@ class AdBlockEngine private constructor(
             }
         }
 
-        // Exceptions first, so they can suppress host rules collected below.
+        // Exceptions first, so they can suppress host rules collected below. Host exceptions
+        // live in cosmeticExceptions (they are not indexed as normal host rules).
         for (suffix in UrlTools.suffixes(host)) {
+            cosmeticExceptions[suffix]?.let { exceptions.addAll(it) }
             cosmeticHostBuckets[suffix]?.forEach { if (it.isException) exceptions.add(it.selector) }
         }
         val entity = entityKey(host)
         if (entity != null) {
+            cosmeticExceptions[entity]?.let { exceptions.addAll(it) }
             cosmeticHostBuckets[entity]?.forEach { if (it.isException) exceptions.add(it.selector) }
         }
+        exceptions.addAll(genericExceptions)
 
         if (!specifichide) {
             for (suffix in UrlTools.suffixes(host)) {
@@ -509,6 +513,7 @@ class AdBlockEngine private constructor(
         exceptions: MutableSet<String>
     ) {
         if (f.isScriptlet) {
+            if (exceptions.contains(Scriptlets.key(f.scriptletName, f.scriptletArgs))) return
             val js = Scriptlets.render(f.scriptletName, f.scriptletArgs)
             if (js != null) scriptlets.add(js)
             return
@@ -677,12 +682,16 @@ class AdBlockEngine private constructor(
             for (f in cosmetic) {
                 if (f.isScriptlet) scriptletCount++
                 if (f.isException) {
-                    if (f.isScriptlet) continue // scriptlet exceptions are not modeled
+                    val key = if (f.isScriptlet) {
+                        Scriptlets.key(f.scriptletName, f.scriptletArgs)
+                    } else {
+                        f.selector
+                    }
                     if (f.hostnames.isEmpty()) {
-                        genericExceptions.add(f.selector)
+                        genericExceptions.add(key)
                     } else {
                         for (h in f.hostnames) {
-                            cosmeticExceptions.getOrPut(h) { ArrayList(4) }.add(f.selector)
+                            cosmeticExceptions.getOrPut(h) { ArrayList(4) }.add(key)
                         }
                     }
                     continue
