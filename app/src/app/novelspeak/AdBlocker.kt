@@ -322,7 +322,11 @@ object AdBlocker {
                 }
 
                 val parsed = FilterParser.parse(lines)
-                val built = AdBlockEngine.build(parsed.network, parsed.cosmetic)
+                val built = AdBlockEngine.build(
+                    parsed.network,
+                    parsed.cosmetic,
+                    parsed.removeParams
+                )
                 engine = built
                 val s = built.stats()
                 status = "Ready · ${s.networkRules} network · ${s.cosmeticRules} cosmetic rules"
@@ -460,13 +464,46 @@ object AdBlocker {
         }
     }
 
+    /**
+     * Applies `$removeparam=` rules to a navigation. Returns the cleaned URL, or null when the
+     * URL is unchanged or the site is allowlisted.
+     */
+    fun cleanNavigation(url: String, documentUrl: String?): String? {
+        val p = prefs ?: return null
+        if (!p.adblockEnabled || !p.adblockRemoveParams) return null
+        val e = engine ?: return null
+        val documentHost = documentUrl?.let { UrlTools.host(it) }
+        if (documentHost != null && isSiteAllowed(documentHost)) return null
+        return try {
+            e.cleanUrl(url, documentUrl, ResourceType.DOCUMENT)
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
     /** Called from `WebViewClient.shouldOverrideUrlLoading` on the UI thread. */
-    fun shouldOverride(request: WebResourceRequest?): Boolean {
+    fun shouldOverride(request: WebResourceRequest?, web: WebView? = null): Boolean {
         if (request == null) return false
         val p = prefs ?: return false
-        if (!p.adblockEnabled || !p.adblockPopups) return false
+        if (!p.adblockEnabled) return false
         val url = request.url?.toString() ?: return false
         val documentUrl = currentUrl
+
+        // `$removeparam` can only be honored for navigations. Load the cleaned URL and let the
+        // normal request path handle any popup/allowlist decision on the next callback.
+        if (request.isForMainFrame && web != null) {
+            val cleaned = cleanNavigation(url, documentUrl)
+            if (!cleaned.isNullOrEmpty() && cleaned != url) {
+                try {
+                    web.loadUrl(cleaned)
+                    return true
+                } catch (t: Throwable) {
+                    DiagLog.exception(web.context, "adblock removeparam load failed", t)
+                }
+            }
+        }
+
+        if (!p.adblockPopups) return false
 
         // A site the reader explicitly exempted should not even have its intent: redirects
         // rewritten, otherwise "disable on this site" would be a half-measure.
