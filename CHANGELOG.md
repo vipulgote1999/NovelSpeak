@@ -28,12 +28,25 @@ All notable changes to NovelSpeak are documented here. The format follows
 - **Popular providers resolve directly.** MangaDex chapter URLs use its public at-home API
   (52-page chapter verified), while Webtoons and Tapas chapter URLs are parsed from their
   server-rendered HTML (8- and 19-page episodes verified) before a heavy reader page can render
-  in the WebView. WeebCentral and generic image sites continue through the browser extractor
-  (57-page chapter verified). The verified matrix and limits are in
+  in the WebView. WeebCentral resolves from its server-rendered `/chapters/<id>/images` fragment
+  (18 pages verified), and Comizy (including MangaBuddy redirects) is read from the serialized
+  `pages` list in its chapter HTML (20 pages verified). Generic image sites continue through the
+  browser extractor (57-page chapter verified). The verified matrix and limits are in
   [docs/manga-providers.md](docs/manga-providers.md).
+- **Provider URL compatibility.** Provider detection now parses the URL host and path instead of
+  matching a substring, so lookalike domains and redirect URLs that mention a provider are not
+  mistaken for a chapter. Webtoons and Tapas trailing-slash forms, uppercase hosts, scheme-less
+  input and query strings are accepted.
+- **Anime-Planet hosted chapters.** Anime-Planet serves hosted manga chapters behind a Cloudflare
+  verification and rejects plain HTTP image downloads. The app loads the chapter in the verified
+  WebView, captures the page as MHTML, and extracts the reader images from that snapshot so OCR
+  and playback use local files. Complete the “Verify you are human” check once, then tap Manga.
+- **Chapter-slider rejection.** Small landscape images inside chapter carousels are no longer
+  treated as pages; a reader image beside a slider remains the page list.
 - **Viewer-stack extraction.** When page URLs have no numeric run (Webtoons/Tapas use unique
   CDN directories), the extractor chooses the largest repeated page container, honours declared
-  width/height on lazy placeholder images, and preserves DOM order.
+  width/height on lazy placeholder images, accepts extensionless CDN URLs inside a known viewer
+  container, reads `data-srcset` and additional lazy attributes, and preserves DOM order.
 - **Validated speech chunks.** Bubbles are sorted into reading order (including right-to-left
   manga), OCR line-break hyphens are repaired, empty/SFX-only/page-number fragments are dropped,
   and speech is split at sentence/clause boundaries to a configurable cap (180 characters by
@@ -89,10 +102,13 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ### Verification
 
-- Host suite: **30/30 harnesses**, browser regressions green (consecutive, Webtoons and Tapas
-  fixtures).
+- Host suite: **30/30 harnesses**, browser regressions green (consecutive, Webtoons, Tapas,
+  extensionless lazy-image and chapter-slider fixtures).
 - Manga device suite: flows **31–34, 4/4** on emulator-5554, including TTS-driven scrolling.
   The full 28-flow suite remains the release gate.
+- Anime-Planet device check: Our Sunny Days (3 pages), Fullmetal Alchemist (1), The Apothecary
+  Diaries (1) and Horimiya (1) opened from the address bar after the Cloudflare check; all pages
+  loaded from the captured MHTML and OCR produced text.
 - Real-chapter check: One Piece chapter 1 from onpiecemanga.online, 57/57 pages extracted,
   56 pages with text, 708 chunks, 15,940 characters, max chunk 177/180, ML Kit OCR and
   system TTS both on-device (emulator x86_64).
