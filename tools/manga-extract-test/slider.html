@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reader Fixture Chapter 1 | Example</title>
+  <style>
+    body { background: #111; color: #eee; font-family: sans-serif; }
+    .ChapterReader--readerArea img { display: block; width: 800px; height: 1200px; }
+    .MangaChapterSlider__image img { width: 96px; height: 54px; }
+    #out { white-space: pre-wrap; color: #7fe; padding: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Reader Fixture - Chapter 1</h1>
+  <div class="ChapterReader--readerArea">
+    <img src="viewer/reader.png" alt="page 1">
+  </div>
+  <!-- Chapter carousel thumbnails are portrait/landscape chrome, not pages. The extractor
+       must keep the reader image and reject these three smaller landscape images. -->
+  <div class="MangaChapterSlider__image"><img src="viewer/slider1.png" width="480" height="270" alt="chapter 1"></div>
+  <div class="MangaChapterSlider__image"><img src="viewer/slider2.png" width="480" height="270" alt="chapter 2"></div>
+  <div class="MangaChapterSlider__image"><img src="viewer/slider3.png" width="480" height="270" alt="chapter 3"></div>
+  <pre id="out">PENDING</pre>
+  <script src="../../app/assets/manga-extract.js"></script>
+  <script>
+    (function wait() {
+      if (window.__nsMangaDone) {
+        document.getElementById('out').textContent = JSON.stringify(window.__nsMangaResult);
+      } else {
+        setTimeout(wait, 50);
+      }
+    })();
+  </script>
+</body>
+</html>
