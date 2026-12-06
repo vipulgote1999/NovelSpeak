@@ -185,6 +185,11 @@ dedicated reader stacks those pages in one continuous scroll, runs ML Kit OCR
 on-device page by page, and streams the text into the existing TTS queue while later pages are
 still being processed.
 
+For local files, open **Manga** from home and choose **CBZ / ZIP archive**, or open a `.cbz` /
+`.zip` from a file manager. Archive pages are filtered, sorted naturally (page2 before page10),
+copied into a pruned cache, and then run through the same OCR and playback pipeline. Folder
+import is not supported yet.
+
 The bubble being spoken is outlined on the page (all boxes when short bubbles were joined), the
 feed scrolls it into view, and the text panel shows the current chunk with word-level read-along.
 **Chunks** lists every detected chunk with its page; tap one to jump. OCR language and
