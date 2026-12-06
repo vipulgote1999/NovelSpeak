@@ -6,6 +6,8 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-06
+
 ### Added
 
 - **Local manga archives.** Open a CBZ or ZIP from the manga reader or a file manager and read
