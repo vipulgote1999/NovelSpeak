@@ -76,6 +76,102 @@ fun main() {
     check("title-path", MangaArchive.titleFor("books/Vol_1.zip") == "Vol 1")
     check("title-fallback", MangaArchive.titleFor("") == "Manga archive")
 
+    val work = java.nio.file.Files.createTempDirectory("manga-archive-test").toFile()
+    fun makeZip(name: String, entries: List<Pair<String, String>>): java.io.File {
+        val file = java.io.File(work, name)
+        java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+            for ((entryName, content) in entries) {
+                zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return file
+    }
+
+    val archive = makeZip(
+        "My_Manga.cbz",
+        listOf(
+            "__MACOSX/._page1.jpg" to "junk",
+            "page10.jpg" to "ten",
+            "page2.jpg" to "two",
+            "page1.jpg" to "one",
+            "notes.txt" to "notes"
+        )
+    )
+    val outDir = java.io.File(work, "chapter1")
+    val extracted = app.novelspeak.manga.MangaArchiveExtractor.extract(
+        archive, outDir, "My Manga"
+    )
+    check("extract-present", extracted != null)
+    if (extracted != null) {
+        check("extract-title", extracted.title == "My Manga", "got=${extracted.title}")
+        check(
+            "extract-pages",
+            extracted.pages.map { it.readText() } == listOf("one", "two", "ten"),
+            "got=${extracted.pages.map { it.readText() }}"
+        )
+        check(
+            "extract-inside",
+            extracted.pages.all { it.canonicalPath.startsWith(outDir.canonicalPath) },
+            "pages=${extracted.pages.map { it.absolutePath }}"
+        )
+    }
+
+    val traversal = makeZip(
+        "Traversal.cbz",
+        listOf("../../evil.jpg" to "evil", "page1.jpg" to "safe")
+    )
+    val traversalDir = java.io.File(work, "chapter-traversal")
+    val traversalResult = app.novelspeak.manga.MangaArchiveExtractor.extract(
+        traversal, traversalDir, "Traversal"
+    )
+    check("extract-traversal-present", traversalResult != null)
+    if (traversalResult != null) {
+        check(
+            "extract-traversal-contained",
+            traversalResult.pages.all { it.canonicalPath.startsWith(traversalDir.canonicalPath) },
+            "pages=${traversalResult.pages.map { it.absolutePath }}"
+        )
+        check(
+            "extract-traversal-no-escape",
+            !java.io.File(work, "evil.jpg").exists() &&
+                !java.io.File(work.parentFile, "evil.jpg").exists()
+        )
+    }
+
+    val noImages = makeZip("Text.zip", listOf("notes.txt" to "notes"))
+    check(
+        "extract-no-images",
+        app.novelspeak.manga.MangaArchiveExtractor.extract(noImages, java.io.File(work, "empty")) == null
+    )
+
+    val corrupt = java.io.File(work, "broken.cbz").apply { writeText("not a zip") }
+    check(
+        "extract-corrupt",
+        app.novelspeak.manga.MangaArchiveExtractor.extract(corrupt, java.io.File(work, "broken")) == null
+    )
+
+    val manyPages = makeZip(
+        "Many.cbz",
+        (1..5).map { "page$it.jpg" to "p$it" }
+    )
+    val limited = app.novelspeak.manga.MangaArchiveExtractor.extract(
+        manyPages,
+        java.io.File(work, "limited"),
+        "Many",
+        app.novelspeak.manga.MangaArchiveLimits(maxPages = 2)
+    )
+    check("extract-max-pages", limited?.pages?.size == 2, "got=${limited?.pages?.size}")
+
+    val tinyLimit = app.novelspeak.manga.MangaArchiveExtractor.extract(
+        manyPages,
+        java.io.File(work, "tiny"),
+        "Many",
+        app.novelspeak.manga.MangaArchiveLimits(maxEntryBytes = 1)
+    )
+    check("extract-entry-limit", tinyLimit == null)
+
     println("$checks checks, $failures failure(s)")
     if (failures > 0) {
         println("$failures FAILURES")
