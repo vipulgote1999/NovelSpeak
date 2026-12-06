@@ -5,11 +5,19 @@
 <title>Procedural cosmetic regression</title>
 <style>
   #css-hit { color: rgb(1, 2, 3); }
+  #before-hit::before { content: "AD"; }
 </style>
 </head>
 <body>
 <div id="attr-hit" class="sponsor" data-ad="promo">attr hit</div>
 <div id="attr-miss" class="sponsor" data-ad="news">attr miss</div>
+<div id="prop-hit" data-kind="promo">prop hit</div>
+<div id="prop-miss" data-kind="news">prop miss</div>
+<div id="others-1" class="dup">first duplicate</div>
+<div id="others-2" class="dup">second duplicate</div>
+<div id="media-hit">screen media hit</div>
+<div id="media-miss">print media miss</div>
+<div id="before-hit">pseudo-element ad</div>
 <div id="text-hit" class="promo">SPONSORED: buy this</div>
 <div id="text-miss" class="promo">The harbour was quiet.</div>
 <div id="long-hit" class="blurb">This promotional block has more than forty characters in total.</div>
@@ -35,20 +43,29 @@
       { s: '.blurb:min-text-length(40)', a: 0 },
       { s: '.banner:matches-css("color: rgb(1, 2, 3)")', a: 0 },
       { s: '#path-hit:matches-path(/procedural\\.html/)', a: 0 },
-      { s: '#path-miss:matches-path(/never-matches/)', a: 0 }
+      { s: '#path-miss:matches-path(/never-matches/)', a: 0 },
+      { s: '#prop-hit:matches-prop(attr:data-kind, promo)', a: 0 },
+      { s: '#prop-miss:matches-prop(attr:data-kind, promo)', a: 0 },
+      { s: '.dup:others()', a: 0 },
+      { s: '#media-hit:matches-media(screen)', a: 0 },
+      { s: '#media-miss:matches-media(print)', a: 0 },
+      { s: '#before-hit:matches-css-before(content: AD)', a: 0 }
     ]
   });
   setTimeout(function () {
     var ids = ['attr-hit', 'attr-miss', 'text-hit', 'text-miss', 'long-hit', 'long-miss',
-      'css-hit', 'css-miss', 'path-hit', 'path-miss'];
+      'css-hit', 'css-miss', 'path-hit', 'path-miss', 'prop-hit', 'prop-miss',
+      'others-1', 'others-2', 'media-hit', 'media-miss', 'before-hit'];
     var hidden = {};
     var failures = [];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
       hidden[ids[i]] = !!(el && el.style.display === 'none');
     }
-    var shouldHide = ['attr-hit', 'text-hit', 'long-hit', 'css-hit', 'path-hit'];
-    var shouldKeep = ['attr-miss', 'text-miss', 'long-miss', 'css-miss', 'path-miss'];
+    var shouldHide = ['attr-hit', 'text-hit', 'long-hit', 'css-hit', 'path-hit',
+      'prop-hit', 'others-2', 'media-hit', 'before-hit'];
+    var shouldKeep = ['attr-miss', 'text-miss', 'long-miss', 'css-miss', 'path-miss',
+      'prop-miss', 'others-1', 'media-miss'];
     for (var j = 0; j < shouldHide.length; j++) {
       if (!hidden[shouldHide[j]]) failures.push('not hidden: ' + shouldHide[j]);
     }
