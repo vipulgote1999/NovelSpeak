@@ -4,6 +4,8 @@
 
 **Goal:** Open a CBZ/ZIP archive from the manga reader, extract its page images safely, and read them in natural page order.
 
+**Status:** Completed and shipped in NovelSpeak 1.6.0 (versionCode 22).
+
 **Architecture:** An Android-free `MangaArchive` policy filters and sorts zip entries. `MangaArchiveExtractor` copies the selected image entries to a bounded cache directory with per-entry and total byte limits. `MangaReaderActivity` adds an archive picker, runs extraction off the UI thread, and feeds the resulting `file://` pages into the existing `MangaPageSource`/`MangaSession` pipeline.
 
 **Tech Stack:** Kotlin/JVM, `java.util.zip.ZipFile`, Android Storage Access Framework, existing host Kotlin harnesses.
