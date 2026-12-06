@@ -175,4 +175,20 @@ object UrlTools {
         if (host == site) return true
         return host.length > site.length && host.endsWith(site) && host[host.length - site.length - 1] == '.'
     }
+
+    /**
+     * uBO entity syntax: `example.*` matches every registrable domain whose first label is
+     * `example` (example.com, example.co.uk, sub.example.net). A normal pattern is a suffix
+     * match.
+     */
+    fun domainMatches(host: String, pattern: String): Boolean {
+        if (pattern.isEmpty()) return false
+        if (!pattern.endsWith(".*")) return hostMatches(host, pattern)
+        val entity = pattern.removeSuffix(".*")
+        if (entity.isEmpty()) return false
+        val registrable = PublicSuffixList.registrableDomain(host)
+        if (registrable.isEmpty()) return false
+        return registrable.equals(entity, ignoreCase = true) ||
+            registrable.startsWith("$entity.", ignoreCase = true)
+    }
 }
