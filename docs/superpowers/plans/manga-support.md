@@ -55,11 +55,15 @@
 - **Validation.** Host harness `tools/manga-text-test/` (reading order and chunk rules), browser
   fixture `tools/manga-extract-test/`, and Maestro flows `33`/`34` for feed sync and TTS scrolling.
   Real One Piece chapter 1: 57/57 pages, 56 with text, 708 chunks, max 177/180 chars.
-- **Provider matrix (2026-11-27).** MangaDex resolves through its public at-home API (52 pages),
+- **Provider matrix (2026-11-30).** MangaDex resolves through its public at-home API (52 pages),
   Webtoons through desktop HTML `img._images[data-url]` (8 pages), Tapas through episode HTML
-  `img.content__img[data-src]` (19 pages), and WeebCentral through the generic extractor
-  (57 pages). See [docs/manga-providers.md](../../manga-providers.md) for the full matrix and
-  the providers that remain blocked (MangaFire VRF, Comick/Asura Cloudflare, Manga Plus DRM).
+  `img.content__img[data-src]` (19 pages), WeebCentral through its `/chapters/<id>/images`
+  fragment (18 pages), and Comizy/MangaBuddy through the serialized `pages` array (20 pages).
+  Anime-Planet hosted chapters are captured through the verified WebView's MHTML snapshot after
+  Cloudflare verification. Generic extraction remains the fallback and handled the 57-page
+  WeebCentral chapter before the native resolver existed. See
+  [docs/manga-providers.md](../../manga-providers.md) for the full matrix and the providers that
+  remain blocked (MangaFire VRF, Comick Cloudflare, Asura redirects to its home page).
 
 ## Known limits
 
