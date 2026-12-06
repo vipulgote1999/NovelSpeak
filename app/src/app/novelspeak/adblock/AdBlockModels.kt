@@ -54,6 +54,10 @@ class NetworkFilter(
     @JvmField val thirdParty: Int,
     @JvmField val includeDomains: Array<String>?,
     @JvmField val excludeDomains: Array<String>?,
+    /** Request hostnames this rule may apply to (`$to=`). */
+    @JvmField val toDomains: Array<String>? = null,
+    /** Request hostnames exempted from a broad block (`$denyallow=`). */
+    @JvmField val denyallow: Array<String>? = null,
     /** 0 means "all network types" unless [documentOnly] is set. */
     @JvmField val types: Int,
     @JvmField val excludedTypes: Int,
@@ -62,7 +66,12 @@ class NetworkFilter(
     @JvmField val isDocument: Boolean,
     @JvmField val isGenerichide: Boolean,
     @JvmField val isElemhide: Boolean,
+    @JvmField val isSpecifichide: Boolean = false,
+    @JvmField val isGenericblock: Boolean = false,
     @JvmField val redirect: String?,
+    /** `$redirect-rule=` applies only when another rule blocks the request. */
+    @JvmField val redirectRule: String? = null,
+    @JvmField val redirectOnly: Boolean = false,
     @JvmField val badfilter: Boolean,
     /** FNV-1a of the canonical line (badfilter option removed), used to apply `$badfilter`. */
     @JvmField val canonicalHash: Long
@@ -112,7 +121,8 @@ class CosmeticPolicy(
     @JvmField val hostnames: Array<String>,
     @JvmField val excludeHostnames: Array<String>?,
     @JvmField val generichide: Boolean,
-    @JvmField val elemhide: Boolean
+    @JvmField val elemhide: Boolean,
+    @JvmField val specifichide: Boolean = false
 )
 
 /** Request shape handed to [AdBlockEngine.check]. */
