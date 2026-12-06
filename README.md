@@ -104,10 +104,13 @@ Tuning values are not guesses: they were reverse-engineered from two shipped app
 NekoSpeak) and are listed with their provenance in [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 The reverse-engineering notes are in [docs/re-natural-ai-voices.md](docs/re-natural-ai-voices.md).
 
-## What's new in 1.5.0
+## What's new in 1.6.0
 
-This release adds an image-based manga reader with on-device OCR and read-aloud playback:
+This release adds local manga archives to the image reader:
 
+- **CBZ and ZIP import** from the manga reader or a file manager. Pages are filtered, sorted
+  naturally (`page2` before `page10`), copied into a pruned cache under byte limits, then run
+  through the same OCR and playback pipeline.
 - **Manga reader** with continuous feed, word highlighting, whole-box highlighting on the page
   and automatic page turns that follow the spoken text. Tapping a bubble jumps to that line.
 - **Provider support** for MangaDex, Webtoons, Tapas, WeebCentral, Comizy/MangaBuddy and
@@ -123,8 +126,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 
 Download the latest APK from [GitHub Releases](https://github.com/vipulgote1999/NovelSpeak/releases/latest):
 
-- `NovelSpeak-1.5.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
-- `NovelSpeak-1.5.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
+- `NovelSpeak-1.6.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
+- `NovelSpeak-1.6.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
 
 The release APK is signed with the dedicated release key. If you previously installed a
 debug-signed build, uninstall it first; that erases its settings and downloaded models.
@@ -346,7 +349,7 @@ ABI=arm64-v8a tools/build-dev-variant.sh
 # output: build/NovelSpeak-dev-arm64-v8a.apk
 ```
 
-It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.5.0-dev`, the
+It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.6.0-dev`, the
 debug key, and its own data, notification channels and diagnostics provider authority. Android
 treats it as a separate app, so the release app's library, settings and models are untouched.
 The dev app downloads its own models on first use.
