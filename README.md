@@ -104,21 +104,18 @@ Tuning values are not guesses: they were reverse-engineered from two shipped app
 NekoSpeak) and are listed with their provenance in [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 The reverse-engineering notes are in [docs/re-natural-ai-voices.md](docs/re-natural-ai-voices.md).
 
-## What's new in 1.4.0
+## What's new in 1.5.0
 
-This is the Play Store readiness release. It keeps the reader and voice features from 1.3.0
-and closes the submission blockers found in the 2026 audit:
+This release adds an image-based manga reader with on-device OCR and read-aloud playback:
 
-- **Android 16 target (API 36)**, signed AAB packaging, 16 KB page-size alignment and a real
-  adaptive launcher icon.
-- **WebView hardening**: no reflected JavaScript bridge, HTTPS-only intent paths, file/content
-  access off, mixed content never, third-party cookies off and Safe Browsing on.
-- **Download consent** for neural models and filter lists, plus diagnostics and crash logs
-  redacted before they are written or shared.
-- **Reader polish** since 1.3.0: a collapsible 56 dp mini player, a two-column library at
-  tablet widths, reduced-motion support and 1.3×/2× text-scale layouts.
-- **Release packet** under `docs/play-store/`: Data safety, content rating, foreground-service
-  declaration, review notes, listing copy, icon, feature graphic and screenshots.
+- **Manga reader** with continuous feed, word highlighting, whole-box highlighting on the page
+  and automatic page turns that follow the spoken text. Tapping a bubble jumps to that line.
+- **Provider support** for MangaDex, Webtoons, Tapas, WeebCentral, Comizy/MangaBuddy and
+  Anime-Planet hosted chapters, plus a hardened generic extractor for other image sites.
+- **Reading order** for rows, columns and right-to-left pages, with line-break repair and
+  non-speech filtering.
+- **Play readiness** carried over from 1.4.0: Android 16 target (API 36), signed AAB,
+  16 KB page alignment, WebView hardening, download consent and redacted diagnostics.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -126,8 +123,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 
 Download the latest APK from [GitHub Releases](https://github.com/vipulgote1999/NovelSpeak/releases/latest):
 
-- `NovelSpeak-1.4.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
-- `NovelSpeak-1.4.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
+- `NovelSpeak-1.5.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
+- `NovelSpeak-1.5.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
 
 The release APK is signed with the dedicated release key. If you previously installed a
 debug-signed build, uninstall it first; that erases its settings and downloaded models.
@@ -344,7 +341,7 @@ ABI=arm64-v8a tools/build-dev-variant.sh
 # output: build/NovelSpeak-dev-arm64-v8a.apk
 ```
 
-It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.4.0-dev`, the
+It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.5.0-dev`, the
 debug key, and its own data, notification channels and diagnostics provider authority. Android
 treats it as a separate app, so the release app's library, settings and models are untouched.
 The dev app downloads its own models on first use.
