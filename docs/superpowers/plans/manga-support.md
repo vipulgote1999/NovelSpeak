@@ -68,8 +68,8 @@
 ## Known limits
 
 - ML Kit OCR now ships its native pipeline library (`libmlkit_google_ocr_pipeline.so`) and Latin model assets inside the APK (see build.sh "2b/7" and the merged asset dir), so OCR works on the emulator. Other scripts (Japanese/Chinese/Korean/Devanagari) still rely on Play Services to fetch their models on first use.
-- Multi-page reading comes from browser extraction or the image picker; there is no CBZ/ZIP
-  folder import in v1.
+- Multi-page reading comes from browser extraction, the image picker, or CBZ/ZIP archives.
+  Folder/tree import is not supported yet.
 - The browser flow extracts page images from the rendered page; image-only sites whose pages are
   canvas-rendered or behind a cross-origin `blob:` still need a dedicated source.
 - Reading order is block-based, not panel-segmented: a row of unrelated panels can still order
