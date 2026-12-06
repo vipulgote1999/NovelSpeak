@@ -20,6 +20,7 @@ class AdBlockEngine private constructor(
     private val genericblockHosts: HashSet<String>,
     private val popupRules: Array<NetworkFilter>,
     private val redirectRules: Array<NetworkFilter>,
+    private val removeParamRules: Array<RemoveParamFilter>,
     private val cosmeticHostBuckets: HashMap<String, Array<CosmeticFilter>>,
     private val genericByKey: HashMap<String, Array<CosmeticFilter>>,
     private val genericAlways: Array<CosmeticFilter>,
@@ -195,15 +196,118 @@ class AdBlockEngine private constructor(
         return false
     }
 
+    /**
+     * Removes query parameters matched by `$removeparam=` rules. Returns null when nothing
+     * changed. Only document/navigation URLs can be rewritten; WebView exposes no writable URL
+     * for subresources.
+     */
+    fun cleanUrl(
+        url: String,
+        documentUrl: String?,
+        type: Int = ResourceType.DOCUMENT
+    ): String? {
+        if (removeParamRules.isEmpty() || !UrlTools.isHttpUrl(url)) return null
+        val queryStart = url.indexOf('?')
+        if (queryStart < 0) return null
+        val hashStart = url.indexOf('#', queryStart)
+        val queryEnd = if (hashStart >= 0) hashStart else url.length
+        val query = url.substring(queryStart + 1, queryEnd)
+        if (query.isEmpty()) return null
+
+        val host = UrlTools.host(url) ?: return null
+        val documentHost = documentUrl?.let { UrlTools.host(it) }
+        val third = if (documentUrl == null || UrlTools.isThirdParty(url, documentUrl)) 1 else 0
+        val request = RequestInfo(url, documentUrl, type, "GET", false)
+        val lower = url.lowercase(Locale.US)
+        val kept = ArrayList<String>()
+        var changed = false
+
+        for (part in query.split('&')) {
+            if (part.isEmpty()) continue
+            val eq = part.indexOf('=')
+            val rawName = if (eq >= 0) part.substring(0, eq) else part
+            val rawValue = if (eq >= 0) part.substring(eq + 1) else null
+            val name = decodeQuery(rawName)
+            val value = rawValue?.let { decodeQuery(it) }
+
+            if (removeParamMatches(
+                    request, host, documentHost, third, lower, name, value,
+                    exception = true
+                )
+            ) {
+                kept.add(part)
+                continue
+            }
+            val remove = removeParamMatches(
+                request, host, documentHost, third, lower, name, value,
+                exception = false
+            )
+            if (remove) changed = true else kept.add(part)
+        }
+
+        if (!changed) return null
+        val base = url.substring(0, queryStart)
+        val fragment = if (hashStart >= 0) url.substring(hashStart) else ""
+        val rebuilt = if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
+        return base + rebuilt + fragment
+    }
+
+    private fun removeParamMatches(
+        request: RequestInfo,
+        host: String,
+        documentHost: String?,
+        third: Int,
+        lower: String,
+        name: String,
+        value: String?,
+        exception: Boolean
+    ): Boolean {
+        for (f in removeParamRules) {
+            if (f.isException != exception) continue
+            if (!evaluate(
+                    f.matcher, request, host, documentHost ?: "", third, lower,
+                    zeroMeansAll = true
+                )
+            ) {
+                continue
+            }
+            if (!paramMatches(f, name, value)) continue
+            return true
+        }
+        return false
+    }
+
+    private fun paramMatches(f: RemoveParamFilter, name: String, value: String?): Boolean {
+        val param = f.param ?: return true
+        val matched = if (f.isRegex) {
+            val regex = f.compiledRegex() ?: return false
+            regex.matcher(if (value != null) "$name=$value" else name).find()
+        } else {
+            name.equals(param, ignoreCase = !f.matchCase)
+        }
+        return if (f.invert) !matched else matched
+    }
+
+    private fun decodeQuery(value: String): String = try {
+        java.net.URLDecoder.decode(value, "UTF-8")
+    } catch (t: Throwable) {
+        value
+    }
+
     private fun evaluate(
         f: NetworkFilter,
         request: RequestInfo,
         host: String,
         documentHost: String,
         third: Int,
-        lowerUrl: String
+        lowerUrl: String,
+        zeroMeansAll: Boolean = false
     ): Boolean {
-        val types = if (f.types == 0) ResourceType.NETWORK else f.types
+        val types = if (f.types == 0) {
+            if (zeroMeansAll) ResourceType.ALL else ResourceType.NETWORK
+        } else {
+            f.types
+        }
         if ((types and request.type) == 0) return false
         if ((f.excludedTypes and request.type) != 0) return false
 
@@ -462,7 +566,8 @@ class AdBlockEngine private constructor(
 
         fun build(
             network: List<NetworkFilter>,
-            cosmetic: List<CosmeticFilter>
+            cosmetic: List<CosmeticFilter>,
+            removeParams: List<RemoveParamFilter> = emptyList()
         ): AdBlockEngine {
             val start = System.currentTimeMillis()
 
@@ -612,6 +717,7 @@ class AdBlockEngine private constructor(
                 genericblockHosts = genericblockHosts,
                 popupRules = popup.toTypedArray(),
                 redirectRules = redirectRules.toTypedArray(),
+                removeParamRules = removeParams.toTypedArray(),
                 cosmeticHostBuckets = freezeCosmetic(cosmeticHostBuckets),
                 genericByKey = freezeCosmetic(genericByKey),
                 genericAlways = genericAlways.toTypedArray(),
