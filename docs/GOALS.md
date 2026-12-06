@@ -1,0 +1,37 @@
+# NovelSpeak goals
+
+**North star:** make NovelSpeak the best on-device read-aloud reader for web chapters, EPUB,
+PDF and image-based manga, with no account, no server and no cloud dependency.
+
+## Shipped
+
+- **1.5.0** — image manga reader, continuous feed, OCR box overlays, speech-following page
+  turns, and native provider resolvers (MangaDex, Webtoons, Tapas, WeebCentral,
+  Comizy/MangaBuddy, Anime-Planet).
+- **1.6.0** — local CBZ/ZIP import with natural page order, junk filtering, bounded extraction
+  and file-manager entry points.
+
+Both releases are tagged and published with APK, AAB and checksums.
+
+## Next priorities
+
+1. **Manga library shelf and folder import** — keep imported chapters, covers and resume
+   position; import a folder tree in one action.
+2. **Panel-aware reading order** — stop ordering unrelated panels in the same row as one
+   sentence; keep the current block fallback.
+3. **Reading quality** — ultra-short lines and emotional range remain the open TTS quality
+   work called out in the README.
+4. **Release and device-test automation** — one command for bump, build, verify, checksum,
+   tag and publish; reliable physical-device Maestro runs (the vivo driver currently hangs on
+   `inputText`/some hierarchy calls).
+
+## Working agreement
+
+- No Gradle, Hilt, Robolectric, Espresso or JUnit. Host tests are plain Kotlin harnesses.
+- One file per commit by default; keep each commit independently reversible.
+- While working: `tools/test-changed.sh`; before completion: `tools/test-all.sh --quick`.
+- Release only from a clean tree with the full host/browser gate green and the release
+  checklist in [RELEASING.md](../RELEASING.md).
+- Real manga sites are the device acceptance test; local fixtures are for regressions.
+- The weekly improvement loop may implement one small, tested slice at a time. If a decision
+  needs the human partner, write it down and stop instead of guessing.
