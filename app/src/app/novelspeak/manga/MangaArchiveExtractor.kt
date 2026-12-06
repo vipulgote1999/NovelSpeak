@@ -3,6 +3,7 @@ package app.novelspeak.manga
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Locale
 import java.util.zip.ZipFile
 
 /** Bounds that keep a hostile or accidentally huge archive from filling the device cache. */
@@ -55,7 +56,10 @@ object MangaArchiveExtractor {
                         break
                     }
                     val extension = name.substringAfterLast('.', "jpg").lowercase()
-                    val target = File(outputDir, "%04d.%s".format(index + 1, extension))
+                    val target = File(
+                        outputDir,
+                        String.format(Locale.US, "%04d.%s", index + 1, extension)
+                    )
                     var copied = 0L
                     try {
                         zip.getInputStream(entry).use { input ->
