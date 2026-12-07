@@ -6,6 +6,8 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-07
+
 ### Added
 
 - **Ad blocker depth.** Requests are typed from `Sec-Fetch-Dest`, hosts-file rules are parsed,
