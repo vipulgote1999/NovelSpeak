@@ -206,10 +206,13 @@ Ads are blocked at three levels, because a WebView cannot be a mini-uBO:
 * **Network** — `shouldInterceptRequest` matches each subresource against EasyList,
   EasyPrivacy and uBlock rules and returns an empty body. Rules are indexed by a rare
   token (the same strategy as Brave's `adblock-rust`), so a request checks a handful
-  of buckets instead of 120k patterns.
+  of buckets instead of 120k patterns. Requests are typed from `Sec-Fetch-Dest`,
+  hosts-file rules are parsed, and `$denyallow`, `$to`/`$from`, `$genericblock`,
+  `$specifichide`, `$redirect-rule` and entity domains are honored.
 * **Cosmetic** — a content script hides site-specific selectors and asks native code
   for generic selectors that match the classes/ids actually present on the page.
-  It also handles `:has-text`, `:upward`, `:style`, `:remove` and friends.
+  It also handles `:has-text`, `:matches-css-before/after`, `:matches-prop`,
+  `:matches-media`, `:upward`, `:others`, `:style`, `:remove` and friends.
 * **Behavioural** — popups/redirects are blocked when a `$popup` rule matches a
   non-gesture navigation, `window.open` is neutralised, and blocked tracker scripts
   get small surrogates (`ga`, `googletag`, `fbq`, …) so the page keeps working.
@@ -220,19 +223,22 @@ Ads are blocked at three levels, because a WebView cannot be a mini-uBO:
   removed — including nags inside same-origin `srcdoc` iframes — while real
   page content and cross-origin Cloudflare-style security widgets are left alone.
 
-Recent additions: a document-start popup guard runs before any page script; low-frequency
-procedural operators are supported; setting changes apply immediately; and the cosmetic filter
-covers prefetch views. Full details in [docs/adblocker.md](docs/adblocker.md).
+Recent additions: a document-start popup guard runs before any page script; the expanded
+scriptlet library covers fetch/XHR, timers, animation frames, event listeners, cookies, storage,
+dialogs and JSON pruning; `$removeparam` strips tracking parameters from navigations; and the
+site shield has a blocked-request log plus an element picker. Full details in
+[docs/adblocker.md](docs/adblocker.md) and the [reverse-engineering notes](docs/adblocker-re.md).
 
 The **Ad** button in the URL bar disables blocking for the current site and reloads.
-Settings → **Ad blocking** has the master switch, cosmetic/popup toggles, **Update
-lists** and a deterministic **Self-test**. The lists are bundled (≈5 MB); updates
-are downloaded to `filesDir/adblock/` and override the bundled copies.
+Settings → **Ad blocking** has the master switch, cosmetic/popup/tracking toggles, **Update
+lists**, **Self-test**, **Status** and a **Custom filters** editor. The lists are bundled
+(≈5 MB); updates are downloaded to `filesDir/adblock/` and override the bundled copies, while
+personal rules live in `user.txt`.
 
-Limits worth knowing: WebView exposes no resource type (it is inferred from `Accept`
-and the URL extension), no redirect targets, and no response bodies. `$csp`,
-`$removeparam`, trusted scriptlets and system-wide VPN/DNS blocking are out of scope.
-Licences and sources are in `app/assets/adblock/NOTICE.txt`.
+Limits worth knowing: WebView exposes no reliable resource type beyond `Sec-Fetch-Dest`, no
+redirect targets, and no response bodies. `$csp`, `$replace`, trusted scriptlets and system-wide
+VPN/DNS blocking are out of scope; `$removeparam` can only rewrite document/navigation URLs,
+not subresources. Licences and sources are in `app/assets/adblock/NOTICE.txt`.
 
 ### Reader reliability
 
