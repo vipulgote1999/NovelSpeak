@@ -45,4 +45,15 @@ browser. No source code was copied from either project:
     WebView request interception pipeline, empty-response blocking, tracker
     allowlists and same-entity bypass, surrogate scripts, popup/redirect handling.
 
-NovelSpeak itself is not affiliated with Brave, DuckDuckGo, EasyList, or uBlock Origin.
+  AdblockAndroid 0.9.1 (LGPL-2.1)
+    https://github.com/Edsuns/AdblockAndroid
+    Native matcher surface, ExtendedCss/scriptlet injection design, filter
+    subscriptions and custom rules. Inspected as a shipped APK; no code copied.
+
+  uBlock Origin 1.77.4 (GPL-3.0)
+    https://github.com/gorhill/uBlock
+    Network modifier semantics, scriptlet argument vocabulary and entity-domain
+    rules. Inspected as published source; no code copied.
+
+NovelSpeak itself is not affiliated with Brave, DuckDuckGo, AdblockAndroid,
+EasyList, or uBlock Origin.
