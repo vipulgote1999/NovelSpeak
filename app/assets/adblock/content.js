@@ -735,6 +735,106 @@
         } catch (e2) {}
     }
 
+    function cssEscape(s) {
+        try {
+            if (window.CSS && CSS.escape) return CSS.escape(s);
+        } catch (e) {}
+        return String(s).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+    }
+
+    function selectorFor(el) {
+        if (!el || el.nodeType !== 1) return '';
+        if (el.id) {
+            var idSel = '#' + cssEscape(el.id);
+            try {
+                if (document.querySelectorAll(idSel).length === 1) return idSel;
+            } catch (e) {}
+        }
+        var parts = [];
+        var node = el;
+        while (node && node.nodeType === 1 && parts.length < 5) {
+            var part = node.nodeName.toLowerCase();
+            if (node.id) {
+                part = '#' + cssEscape(node.id);
+                parts.unshift(part);
+                break;
+            }
+            var classes = (node.getAttribute('class') || '').trim().split(/\s+/);
+            for (var i = 0; i < classes.length && i < 2; i++) {
+                if (classes[i]) part += '.' + cssEscape(classes[i]);
+            }
+            var parent = node.parentElement;
+            if (parent) {
+                var same = [];
+                for (var j = 0; j < parent.children.length; j++) {
+                    if (parent.children[j].nodeName === node.nodeName) same.push(parent.children[j]);
+                }
+                if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
+            }
+            parts.unshift(part);
+            node = parent;
+        }
+        return parts.join(' > ');
+    }
+
+    function startPicker() {
+        if (NS.pickerActive) return;
+        NS.pickerActive = true;
+        var overlay = document.createElement('div');
+        overlay.id = '__nsPickerOverlay';
+        overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' +
+            'border:2px solid #4ade80;background:rgba(74,222,128,.14);display:none';
+        try { (document.body || document.documentElement).appendChild(overlay); } catch (e) {}
+
+        function targetAt(ev) {
+            var el = document.elementFromPoint(ev.clientX, ev.clientY);
+            if (!el || el === overlay || (overlay.contains && overlay.contains(el))) return null;
+            return el;
+        }
+        function move(ev) {
+            var el = targetAt(ev);
+            if (!el) return;
+            var r = el.getBoundingClientRect();
+            overlay.style.display = 'block';
+            overlay.style.left = r.left + 'px';
+            overlay.style.top = r.top + 'px';
+            overlay.style.width = Math.max(1, r.width) + 'px';
+            overlay.style.height = Math.max(1, r.height) + 'px';
+            NS.pickTarget = el;
+        }
+        function stop() {
+            if (!NS.pickerActive) return;
+            NS.pickerActive = false;
+            try { overlay.remove(); } catch (e) {}
+            document.removeEventListener('mousemove', move, true);
+            document.removeEventListener('click', click, true);
+            document.removeEventListener('keydown', key, true);
+        }
+        function click(ev) {
+            var el = targetAt(ev) || NS.pickTarget;
+            if (!el) { stop(); return; }
+            ev.preventDefault();
+            ev.stopPropagation();
+            var selector = selectorFor(el);
+            stop();
+            if (!selector) return;
+            try {
+                var b = window.NSAdBlock;
+                if (b && b.postMessage) {
+                    b.postMessage(JSON.stringify({t: 'pick', s: selector}));
+                }
+            } catch (e) {}
+        }
+        function key(ev) {
+            if (ev.key === 'Escape') stop();
+        }
+        document.addEventListener('mousemove', move, true);
+        document.addEventListener('click', click, true);
+        document.addEventListener('keydown', key, true);
+    }
+
+    window.__nsAdblockStartPicker = startPicker;
+
     window.__nsAdblockInit = function (config) {
         try {
             if (!config) return;
