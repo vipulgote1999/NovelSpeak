@@ -4,6 +4,8 @@
 
 **Goal:** Move NovelSpeak's WebView ad blocker from a competent list matcher to a deep, uBO/AdGuard-class filter engine: accurate request typing, advanced modifiers, tracking-parameter removal, stronger scriptlets/procedural CSS, a blocked-request logger, and an element picker — without breaking chapter extraction, reader mode or existing site allowlisting.
 
+**Status:** Completed and shipped in NovelSpeak 1.7.0 (versionCode 23).
+
 **Architecture:** Keep the pure-Kotlin immutable engine. Extend `FilterParser`/`NetworkFilter` with the modifiers a WebView can honor, add a separate `RemoveParamFilter` pipeline, type requests from `Sec-Fetch-Dest` before falling back to `Accept`/extension, and add a bounded in-memory decision log plus a native bridge command for the element picker. Android-side `AdBlocker` remains the only WebView adapter.
 
 **Tech Stack:** Kotlin/JVM, Android WebView, `androidx.webkit` document-start scripts, existing host Kotlin harnesses and headless Chromium fixtures.
