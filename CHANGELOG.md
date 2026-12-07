@@ -6,6 +6,24 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Ad blocker depth.** Requests are typed from `Sec-Fetch-Dest`, hosts-file rules are parsed,
+  and `$denyallow`, `$to`/`$from`, `$genericblock`, `$specifichide`, `$redirect-rule`,
+  `$empty`, `$mp4` and entity domains are honored. `$removeparam` strips tracking parameters
+  from navigations. The scriptlet library now covers fetch/XHR blocking, timers, animation
+  frames, event listeners, cookies, storage, dialogs and JSON pruning; procedural CSS adds
+  `:matches-css-before/after`, `:matches-prop`, `:matches-media` and `:others`.
+- **Ad blocker controls.** A bounded blocked-request log with copy/clear, an element picker
+  that saves a host-specific cosmetic rule, and a custom-filter editor backed by
+  `filesDir/adblock/user.txt`.
+
+### Fixed
+
+- `#@#` cosmetic and `#@#+js(...)` scriptlet exceptions now suppress the matching rule.
+- The element picker and custom-filter file reject control characters, filter separators and
+  invalid hosts before writing.
+
 ## [1.6.0] - 2026-12-06
 
 ### Added
