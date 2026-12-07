@@ -2,11 +2,15 @@
 
 NovelSpeak is a WebView browser, so its ad blocker cannot be a copy of a Chromium
 network stack or an extension. It is built from the same pieces a shipped WebView
-browser uses, chosen after inspecting two mature implementations:
+browser uses, chosen after inspecting mature implementations:
 
 * **Brave `adblock-rust`** — for the rule index and cosmetic-filter design.
 * **DuckDuckGo Privacy Browser for Android** — for the WebView integration,
   breakage handling, and surrogate scripts.
+* **AdblockAndroid 0.9.1** (APK decompiled with jadx) — for the native matcher
+  surface, ExtendedCss/scriptlet injection, filter subscriptions and custom rules.
+* **uBlock Origin 1.77.4** (source package) — for modifier semantics, scriptlet
+  behavior and entity-domain rules. See [adblocker-re.md](adblocker-re.md).
 
 The implementation is pure Kotlin and has no native dependency. Lists are bundled
 in `app/assets/adblock/` and can be updated from Settings.
@@ -20,7 +24,7 @@ Verified against `WebViewClient`:
 | See subresource requests | Yes, `shouldInterceptRequest` on a background thread |
 | See main-frame requests | Yes, request exposes `isForMainFrame` |
 | Block a request | Return any `WebResourceResponse` |
-| See resource type / MIME | **No** — inferred from `Accept` + URL extension |
+| See resource type / MIME | Partly — `Sec-Fetch-Dest` when present, else `Accept` + URL extension |
 | See redirect targets | **No** — only the initial URL is reported |
 | See `blob:` / `javascript:` | **No** |
 | Read/modify response bodies | **No** (only by substituting a whole response) |
@@ -41,6 +45,8 @@ The design therefore has four layers:
    keeps working.
 4. **List lifecycle** — lists are bundled, parsed in the background at startup,
    and can be refreshed over HTTPS from Settings.
+5. **User controls** — a bounded blocked-request log, an element picker and a
+   custom-filter editor write only to the app-private `user.txt`.
 
 ## Network engine
 
@@ -62,14 +68,14 @@ and picks the least-used token per rule, with `http`, `www`, `com`, `js`, `ad`
 and similar common tokens heavily penalised. Measured on the bundled pack:
 
 ```
-network rules   122,885
-cosmetic rules   32,405
+network rules   123,193
+cosmetic rules   32,406
 scriptlet rules   4,612
 host buckets    111,922
 token buckets     3,449
 regex buckets        43
 fallback            151
-parse + index    ~380 ms (JVM harness; a phone is a few seconds at worst)
+parse + index    ~380 ms (JVM harness; build alone ~70 ms on the emulator)
 ```
 
 ### Matching precedence (from adblock-rust)
@@ -83,11 +89,40 @@ parse + index    ~380 ms (JVM harness; a phone is a few seconds at worst)
    `$websocket`, `$ping`, `$object` filter by the inferred type.
 7. `$document` exceptions put the whole site on the allowlist; `$document` block
    rules never blank a reader page.
-8. `$generichide` and `$elemhide` only affect cosmetic filtering.
+8. `$generichide`, `$elemhide` and `$specifichide` only affect cosmetic filtering.
+9. `$denyallow=` exempts the listed request hosts from a broad rule.
+10. `$to=` limits the request host and `$from=` limits the document host; both
+    accept entity syntax (`example.*`).
+11. `$genericblock` exceptions suppress generic network rules on the page.
+12. `$redirect-rule=` only supplies a surrogate when another rule blocks the
+    request; `$redirect=` blocks and redirects directly.
+13. Hosts-file lines (`0.0.0.0 host`, `127.0.0.1 host`, `::1 host`, `:: host`)
+    become host-anchored block rules.
 
-Unsupported options (`$csp`, `$removeparam`, `$replace`, `$stealth`, `$denyallow`,
-`$specifichide`, …) cause the rule to be dropped rather than approximated. This is
-deliberate: a missed block is recoverable, a broken chapter page is not.
+Options that need response rewriting or browser-engine control (`$csp`, `$replace`,
+`$header`, `$urltransform`, `$uritransform`, `$permissions`, `$webrtc`, `$stealth`,
+`$sitekey`, `$app`, `$inline-script`, `$inline-font`, `$noop`) are still dropped
+rather than approximated. `$removeparam` is implemented for document/navigation
+URLs only: `shouldInterceptRequest` cannot rewrite subresource URLs.
+
+### Request typing and tracking parameters
+
+`Sec-Fetch-Dest` is preferred over `Accept` and the file extension, so `$script`,
+`$image`, `$font`, `$xhr` and `$subdocument` rules see the browser's real type.
+`$removeparam` supports exact, all, inverted (`~param`) and `/regex/` values,
+exceptions, `$domain`, `$to` and first/third-party restrictions. Link clicks,
+address-bar loads and main-frame redirects are cleaned; subresources cannot be
+rewritten by WebView.
+
+### Scriptlets, user filters and diagnostics
+
+The scriptlet library now covers `json-prune`, `prevent-fetch`, `prevent-xhr`,
+`no-setTimeout-if`, `no-setInterval-if`, `no-requestAnimationFrame-if`,
+`prevent-addEventListener`, cookie/storage controls, dialog suppression and the
+original `set-constant`/abort/noeval/Worker guards. `#@#+js(...)` exceptions
+cancel the matching scriptlet. The site shield opens a 200-entry blocked-request
+log (copy/clear), an element picker that saves `host##selector`, and Settings has
+a custom-filter editor backed by `filesDir/adblock/user.txt`.
 
 ## Cosmetic filtering (from adblock-rust)
 
@@ -103,9 +138,11 @@ possibly apply:
 * selectors are inserted in batches of 120; a bad selector falls back to
   per-selector insertion and then to direct `style.display = 'none'`;
 * procedural filters (`:has-text`, `:matches-attr`, `:matches-css`,
-  `:matches-path`, `:min-text-length`, `:upward`, `:xpath`) and actions
-  (`:remove`, `:style`, `:remove-attr`, `:remove-class`) run in-page; quoted
-  arguments and `/regex/i` values are accepted;
+  `:matches-css-before`, `:matches-css-after`, `:matches-path`, `:matches-prop`,
+  `:matches-media`, `:min-text-length`, `:upward`, `:xpath`, `:others`,
+  `:watch-attr`) and actions (`:remove`, `:style`, `:remove-attr`,
+  `:remove-class`) run in-page; quoted arguments and `/regex/i` values are
+  accepted;
 * `$elemhide` / `$generichide` exceptions disable the corresponding layer;
 * a conservative overlay heuristic removes large fixed/absolute elements
   (z-index ≥ 1000, covering ≥35% × 25% of the viewport) when they contain an
@@ -173,17 +210,26 @@ failed download leaves the bundled lists untouched. There is no signature check
 because filter lists are not signed; downloads use HTTPS and are size/format
 checked.
 
+Custom filters are stored separately in `filesDir/adblock/user.txt` and loaded
+after the bundled and downloaded lists, so an update never overwrites them. The
+element picker appends to the same file; the editor caps it at 500 lines and
+rejects control characters.
+
 ## Performance and limits
 
 * Cold load parses ~168k lines and builds the index; the engine is swapped in
   atomically, and requests pass through until it is ready. If a page finishes
   before the index, the engine-ready callback re-injects the cosmetic layer
   instead of waiting for a reload. On the API 35 emulator the log line was
-  `adblock ready network=122885 cosmetic=32405 scriptlets=4612 build=114ms`, and
-  the engine was ready under a second after process start.
-* On the same emulator, the chapter page reported `Ad 0/129` (129 cosmetic
+  `adblock ready network=123193 cosmetic=32406 scriptlets=4612 build=70ms skipped=213`,
+  and the engine was ready under a second after process start.
+* On the same emulator, the chapter page reported `Ad 0/122` (122 cosmetic
   selectors applied) and the large interstitial overlay was removed; the in-app
-  self-test reported `22/22 passed`.
+  self-test reported `22/22 passed`. The host harness now covers 65 network,
+  cosmetic and picker checks, and the Chromium procedural fixture covers 17.
+* The site shield opened the blocked-request panel, the element picker saved a
+  `host##selector` rule, and the custom-filter editor showed that rule. The
+  picker bridge rejects newlines, filter separators and invalid hosts.
 * On a physical iqoo I2214 (Android 15), the live home page reported `Ad 3/127`
   (3 network requests blocked, 127 cosmetic selectors applied) and the in-app
   self-test passed 22/22. On the reported problem chapter
@@ -334,9 +380,11 @@ Brave's `adblock-rust` is the closest mature reference:
   uBO prefers native `:has()` when Chromium supports it (Chromium 105+).
 
 NovelSpeak's engine handles the high-volume subset plus the low-frequency
-operators: `:has-text`, `:matches-attr`, `:matches-css`, `:matches-path`,
-`:min-text-length`, `:upward`, `:xpath`, `:remove`, `:style`, `:remove-attr` and
-`:remove-class`. The bundled lists currently contain 498 `:has-text` rules, 662
+operators: `:has-text`, `:matches-attr`, `:matches-css`, `:matches-css-before`,
+`:matches-css-after`, `:matches-path`, `:matches-prop`, `:matches-media`,
+`:min-text-length`, `:upward`, `:xpath`, `:others`, `:watch-attr`, `:remove`,
+`:style`, `:remove-attr` and `:remove-class`. The bundled lists currently
+contain 498 `:has-text` rules, 662
 `:style`, 51 `:upward`, 26 `:xpath`, 46 `:remove`, 6 `:matches-attr` and
 5 `:matches-path`.
 
