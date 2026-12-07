@@ -66,6 +66,9 @@ import android.widget.Space
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import app.novelspeak.adblock.UrlTools
 import android.os.SystemClock
 import app.novelspeak.cast.CastBlock
@@ -2373,6 +2376,25 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             updateShield()
         }
 
+        val siteActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), 0)
+        }
+        siteActions.addView(
+            textButton("Blocked requests", primary = false, widthDp = 0, heightDp = Design.DENSE_TOUCH_DP) {
+                showBlockedLogDialog()
+            }
+        )
+        siteActions.addView(
+            textButton("Pick element", primary = false, widthDp = 0, heightDp = Design.DENSE_TOUCH_DP) {
+                dialog.dismiss()
+                AdBlocker.startElementPicker(web)
+                Toast.makeText(this, "Tap the element to hide", Toast.LENGTH_SHORT).show()
+            }
+        )
+        panel.addView(siteActions)
+
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2407,6 +2429,46 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             }
         }
         dialog.show()
+    }
+
+    private fun showBlockedLogDialog() {
+        val entries = AdBlocker.blockedEntries()
+        val format = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val body = if (entries.isEmpty()) {
+            "No blocked requests on this page yet."
+        } else {
+            entries.joinToString("\n\n") { entry ->
+                "${format.format(Date(entry.timeMs))}  ${entry.type}  ${entry.host}\n" +
+                    "rule: ${entry.rule}\n${entry.url}"
+            }
+        }
+        val view = TextView(this).apply {
+            text = body
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Palette.TEXT)
+            setTextIsSelectable(true)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val scroll = ScrollView(this).apply { addView(view) }
+        AlertDialog.Builder(this)
+            .setTitle("Blocked requests (${entries.size})")
+            .setView(scroll)
+            .setPositiveButton("Copy") { _, _ ->
+                try {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Blocked requests", body))
+                    Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                } catch (t: Throwable) {
+                    Toast.makeText(this, "Could not copy", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                AdBlocker.clearBlockedLog()
+                Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun copyLink() {
@@ -4743,6 +4805,19 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             if (isFinishing || isDestroyed) return@runOnUiThread
             if (!::adblockView.isInitialized) return@runOnUiThread
             renderShield(blocked, hidden)
+        }
+    }
+
+    override fun onAdBlockElementPicked(selector: String) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val label = if (selector.length > 72) selector.take(72) + "…" else selector
+            Toast.makeText(this, "Hidden on this site: $label", Toast.LENGTH_SHORT).show()
+            try {
+                web.reload()
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "adblock picker reload failed", t)
+            }
         }
     }
 
