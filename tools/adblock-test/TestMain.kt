@@ -1,4 +1,5 @@
 import app.novelspeak.adblock.AdBlockEngine
+import app.novelspeak.adblock.AdBlockPicker
 import app.novelspeak.adblock.AdBlockSelfTest
 import app.novelspeak.adblock.FilterParser
 import app.novelspeak.adblock.PublicSuffixList
@@ -272,6 +273,20 @@ fun main(args: Array<String>) {
         "example.com#@#.ad-box"
     ).cosmeticFor("example.com")
     check("cosmetic-exception", !cosmeticException.hideSelectors.contains(".ad-box"))
+
+    check("picker-id", AdBlockPicker.validSelector("#ad-slot"))
+    check("picker-path", AdBlockPicker.validSelector("div.ad > span:nth-of-type(2)"))
+    check("picker-newline", !AdBlockPicker.validSelector("div\nbody"))
+    check("picker-separator", !AdBlockPicker.validSelector("div##body"))
+    check("picker-empty", !AdBlockPicker.validSelector(""))
+    check("picker-rule", AdBlockPicker.rule("example.com", ".ad") == "example.com##.ad")
+    check("picker-rule-host", AdBlockPicker.rule("../evil", ".ad") == null)
+    check("picker-rule-injection", AdBlockPicker.rule("example.com", "div#@#body") == null)
+    check(
+        "picker-sanitize",
+        AdBlockPicker.sanitizeFilters("! comment\n\nexample.com##.ad\n" + "x".repeat(301))
+            .let { it.size == 2 && it[0] == "! comment" && it[1] == "example.com##.ad" }
+    )
 
     if (args.contains("--stats")) {
         val files = listOf(
