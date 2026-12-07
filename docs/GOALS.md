@@ -10,8 +10,11 @@ PDF and image-based manga, with no account, no server and no cloud dependency.
   Comizy/MangaBuddy, Anime-Planet).
 - **1.6.0** — local CBZ/ZIP import with natural page order, junk filtering, bounded extraction
   and file-manager entry points.
+- **1.7.0** — deep ad-blocker upgrade: accurate request typing, advanced network modifiers,
+  `removeparam`, expanded scriptlets/procedural CSS, blocked-request log, element picker and
+  custom-filter editor.
 
-Both releases are tagged and published with APK, AAB and checksums.
+All releases are tagged and published with APK, AAB and checksums.
 
 ## Next priorities
 
