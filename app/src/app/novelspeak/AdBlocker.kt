@@ -14,6 +14,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.novelspeak.adblock.AdBlockEngine
+import app.novelspeak.adblock.AdBlockPicker
 import app.novelspeak.adblock.CosmeticConfig
 import app.novelspeak.adblock.FilterParser
 import app.novelspeak.adblock.PublicSuffixList
@@ -48,7 +49,19 @@ object AdBlocker {
 
     interface Listener {
         fun onAdBlockStats(blocked: Int, hidden: Int)
+
+        /** Called after the element picker saves a site-specific cosmetic rule. */
+        fun onAdBlockElementPicked(selector: String) {}
     }
+
+    data class BlockedEntry(
+        val timeMs: Long,
+        val host: String,
+        val documentHost: String,
+        val type: String,
+        val rule: String,
+        val url: String
+    )
 
     private val loader = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ns-adblock-load").apply { isDaemon = true }
@@ -56,6 +69,8 @@ object AdBlocker {
     private val listeners = CopyOnWriteArrayList<Listener>()
     private val blockedCount = AtomicInteger()
     private val hiddenCount = AtomicInteger()
+    private val blockedLog = java.util.ArrayDeque<BlockedEntry>(MAX_LOG)
+    private val logLock = Any()
     private val lastNotifyMs = AtomicLong(0)
     private val lookupWindowStart = AtomicLong(0)
     private val lookupWindowCount = AtomicInteger(0)
@@ -112,6 +127,8 @@ object AdBlocker {
     private val pixelGif: ByteArray by lazy {
         Base64.decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", Base64.DEFAULT)
     }
+
+    private const val MAX_LOG = 200
 
     private val lists = listOf(
         "easylist.txt" to "https://easylist.to/easylist/easylist.txt",
@@ -207,6 +224,22 @@ object AdBlocker {
                                 )
                             }
                             "hidden" -> addHidden(obj.optInt("n", 0))
+                            "pick" -> {
+                                val selector = obj.optString("s", "").trim()
+                                val host = sourceOrigin.host.orEmpty().lowercase()
+                                if (AdBlockPicker.validSelector(selector) &&
+                                    addUserFilter(host, selector)
+                                ) {
+                                    Handler(Looper.getMainLooper()).post {
+                                        for (listener in listeners) {
+                                            try {
+                                                listener.onAdBlockElementPicked(selector)
+                                            } catch (t: Throwable) {
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } catch (t: Throwable) {
                         // A malformed page message is ignored; it can never reach native state.
@@ -319,6 +352,14 @@ object AdBlocker {
                 }
                 for (name in supplementalLists) {
                     appendAssetLines(ctx, "adblock/$name", lines)
+                }
+                val userFile = File(ctx.filesDir, "adblock/user.txt")
+                if (userFile.isFile) {
+                    try {
+                        userFile.forEachLine { lines.add(it) }
+                    } catch (t: Throwable) {
+                        DiagLog.line(ctx, "adblock user filters unreadable: ${t.javaClass.simpleName}")
+                    }
                 }
 
                 val parsed = FilterParser.parse(lines)
@@ -448,10 +489,10 @@ object AdBlocker {
             val decision = e.check(RequestInfo(url, documentUrl, type, request.method ?: "GET", false))
             if (!decision.block) return null
 
+            val host = UrlTools.host(url) ?: ""
+            recordBlock(url, host, documentHost, type, decision.rule?.raw ?: "blocked")
             blockedCount.incrementAndGet()
             notifyStats()
-
-            val host = UrlTools.host(url) ?: ""
             val surrogate = Surrogates.forHost(host) ?: Surrogates.forRedirect(decision.redirect)
             when {
                 surrogate != null -> jsResponse(surrogate)
@@ -769,6 +810,114 @@ object AdBlocker {
         val total = hiddenCount.addAndGet(if (count > 2000) 2000 else count)
         if (total > 100_000) hiddenCount.set(100_000)
         notifyStats()
+    }
+
+    fun blockedEntries(): List<BlockedEntry> = synchronized(logLock) {
+        blockedLog.toList()
+    }
+
+    fun blockedLogSize(): Int = synchronized(logLock) { blockedLog.size }
+
+    fun clearBlockedLog() {
+        synchronized(logLock) { blockedLog.clear() }
+    }
+
+    private fun recordBlock(
+        url: String,
+        host: String,
+        documentHost: String,
+        type: Int,
+        rule: String
+    ) {
+        val entry = BlockedEntry(
+            timeMs = System.currentTimeMillis(),
+            host = host,
+            documentHost = documentHost,
+            type = typeLabel(type),
+            rule = rule.take(300),
+            url = url.take(400)
+        )
+        synchronized(logLock) {
+            if (blockedLog.size >= MAX_LOG) blockedLog.removeLast()
+            blockedLog.addFirst(entry)
+        }
+    }
+
+    private fun typeLabel(type: Int): String = when (type) {
+        ResourceType.SCRIPT -> "script"
+        ResourceType.IMAGE -> "image"
+        ResourceType.STYLESHEET -> "style"
+        ResourceType.XHR -> "xhr"
+        ResourceType.SUBDOCUMENT -> "frame"
+        ResourceType.FONT -> "font"
+        ResourceType.MEDIA -> "media"
+        ResourceType.WEBSOCKET -> "websocket"
+        ResourceType.PING -> "ping"
+        ResourceType.OBJECT -> "object"
+        ResourceType.DOCUMENT -> "document"
+        else -> "other"
+    }
+
+    /** The user's own filter file, editable from Settings. */
+    fun userFilters(): String {
+        val file = userFilterFile() ?: return ""
+        return try {
+            if (file.isFile) file.readText() else ""
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    fun saveUserFilters(text: String): Boolean {
+        val file = userFilterFile() ?: return false
+        val lines = AdBlockPicker.sanitizeFilters(text)
+        return try {
+            file.parentFile?.mkdirs()
+            file.writeText(lines.joinToString("\n") + if (lines.isEmpty()) "" else "\n")
+            reload()
+            true
+        } catch (t: Throwable) {
+            context?.let { DiagLog.exception(it, "adblock user filters save failed", t) }
+            false
+        }
+    }
+
+    /**
+     * Saves a picker selection as `host##selector`. The selector is generated by our own
+     * content script, but the bridge is page-reachable: reject control characters and filter
+     * separators so a hostile page cannot inject a second rule line.
+     */
+    fun addUserFilter(host: String, selector: String): Boolean {
+        val line = AdBlockPicker.rule(host, selector) ?: return false
+        val existing = userFilters().lineSequence().map { it.trim() }.toHashSet()
+        if (line in existing) return false
+        val file = userFilterFile() ?: return false
+        return try {
+            file.parentFile?.mkdirs()
+            file.appendText(line + "\n")
+            reload()
+            true
+        } catch (t: Throwable) {
+            context?.let { DiagLog.exception(it, "adblock user filter append failed", t) }
+            false
+        }
+    }
+
+    fun startElementPicker(web: WebView) {
+        if (prefs?.adblockEnabled != true) return
+        try {
+            web.evaluateJavascript(
+                "window.__nsAdblockStartPicker&&window.__nsAdblockStartPicker()",
+                null
+            )
+        } catch (t: Throwable) {
+            DiagLog.exception(web.context, "adblock picker start failed", t)
+        }
+    }
+
+    private fun userFilterFile(): File? {
+        val ctx = context ?: return null
+        return File(ctx.filesDir, "adblock/user.txt")
     }
 
     fun updateLists(ctx: Context, onProgress: (String) -> Unit): Boolean {
