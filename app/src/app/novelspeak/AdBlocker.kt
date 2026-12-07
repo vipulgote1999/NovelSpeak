@@ -227,9 +227,15 @@ object AdBlocker {
                             "pick" -> {
                                 val selector = obj.optString("s", "").trim()
                                 val host = sourceOrigin.host.orEmpty().lowercase()
-                                if (AdBlockPicker.validSelector(selector) &&
+                                val saved = AdBlockPicker.validSelector(selector) &&
                                     addUserFilter(host, selector)
-                                ) {
+                                context?.let {
+                                    DiagLog.line(
+                                        it,
+                                        "adblock pick host=$host selector=${selector.take(80)} saved=$saved"
+                                    )
+                                }
+                                if (saved) {
                                     Handler(Looper.getMainLooper()).post {
                                         for (listener in listeners) {
                                             try {
@@ -906,10 +912,19 @@ object AdBlocker {
     fun startElementPicker(web: WebView) {
         if (prefs?.adblockEnabled != true) return
         try {
-            web.evaluateJavascript(
-                "window.__nsAdblockStartPicker&&window.__nsAdblockStartPicker()",
-                null
+            DiagLog.line(
+                web.context,
+                "adblock picker start host=${UrlTools.host(web.url ?: "") ?: ""}"
             )
+            web.evaluateJavascript(
+                "(function(){try{return typeof window.__nsAdblockStartPicker}catch(e){return 'err'}})()"
+            ) { value ->
+                DiagLog.line(web.context, "adblock picker fn=$value")
+                web.evaluateJavascript(
+                    "window.__nsAdblockStartPicker&&window.__nsAdblockStartPicker()",
+                    null
+                )
+            }
         } catch (t: Throwable) {
             DiagLog.exception(web.context, "adblock picker start failed", t)
         }
