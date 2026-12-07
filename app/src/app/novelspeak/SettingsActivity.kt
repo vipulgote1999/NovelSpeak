@@ -800,6 +800,9 @@ class SettingsActivity : Activity() {
         adblockActions.addView(pillButton("Status") {
             status.text = AdBlocker.statusText()
         })
+        adblockActions.addView(pillButton("Custom filters") {
+            showCustomFiltersDialog()
+        })
         adblockCard.addView(adblockActions)
         adblockCard.addView(note(
             "Lists: EasyList, EasyPrivacy, uBlock filters, uBlock Annoyances and uBlock " +
@@ -1684,6 +1687,37 @@ class SettingsActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun showCustomFiltersDialog() {
+        val input = EditText(this).apply {
+            setText(AdBlocker.userFilters())
+            hint = "example.com##.ad-box"
+            textSize = 13f
+            setTextColor(Palette.TEXT)
+            setHintTextColor(Palette.MUTED)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 8
+            gravity = Gravity.TOP or Gravity.START
+        }
+        val scroll = ScrollView(this).apply {
+            addView(input)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Custom filters")
+            .setMessage("One filter per line. Stored on this device and applied after Save.")
+            .setView(scroll)
+            .setPositiveButton("Save") { _, _ ->
+                if (AdBlocker.saveUserFilters(input.text.toString())) {
+                    status.text = "Custom filters saved"
+                } else {
+                    status.text = "Could not save custom filters"
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun updateAdBlockLists() {
