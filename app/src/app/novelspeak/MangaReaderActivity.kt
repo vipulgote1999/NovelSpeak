@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.Spannable
 import android.text.SpannableString
@@ -32,6 +33,7 @@ import app.novelspeak.manga.MangaArchive
 import app.novelspeak.manga.MangaArchiveExtractor
 import app.novelspeak.manga.MangaCue
 import app.novelspeak.manga.MangaFeedView
+import app.novelspeak.manga.MangaFolder
 import app.novelspeak.manga.MangaOcr
 import app.novelspeak.manga.MangaPageLoader
 import app.novelspeak.manga.MangaPageSource
@@ -288,11 +290,15 @@ class MangaReaderActivity : Activity(), Reader.Listener {
             setPadding(0, dp(2), 0, 0)
         }
         actions.addView(
-            textAction("Open", "Open manga page images or an archive") {
+            textAction("Open", "Open manga pages, an archive or a folder") {
                 AlertDialog.Builder(this)
                     .setTitle("Open manga")
-                    .setItems(arrayOf("Page images", "CBZ / ZIP archive")) { _, which ->
-                        if (which == 0) pickPageImages() else pickArchive()
+                    .setItems(arrayOf("Page images", "CBZ / ZIP archive", "Folder")) { _, which ->
+                        when (which) {
+                            0 -> pickPageImages()
+                            1 -> pickArchive()
+                            else -> pickFolder()
+                        }
                     }
                     .show()
             }
@@ -478,6 +484,20 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         startActivityForResult(pick, REQ_PICK_ARCHIVE)
     }
 
+    private fun pickFolder() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        try {
+            startActivityForResult(pick, REQ_PICK_FOLDER)
+        } catch (t: Throwable) {
+            Toast.makeText(this, "No folder picker available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun archiveDisplayName(uri: Uri): String? {
         if (uri.scheme == "file") return uri.path?.let { File(it).name }
         return try {
@@ -555,6 +575,101 @@ class MangaReaderActivity : Activity(), Reader.Listener {
                 }
             }
         }.start()
+    }
+
+    private fun handlePickedFolder(data: Intent?) {
+        val treeUri = data?.data ?: return
+        try {
+            contentResolver.takePersistableUriPermission(
+                treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (ignored: Throwable) {
+        }
+        importFolder(treeUri)
+    }
+
+    private fun importFolder(treeUri: Uri) {
+        statusView.text = "Scanning folder…"
+        ocrButton.isEnabled = false
+        ocrButton.alpha = 0.5f
+        Thread {
+            val pages = try {
+                scanFolder(treeUri)
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "manga folder scan failed", t)
+                emptyList()
+            }
+            val folderTitle = try {
+                MangaFolder.titleFor(DocumentsContract.getTreeDocumentId(treeUri))
+            } catch (t: Throwable) {
+                "Manga folder"
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                ocrButton.isEnabled = pages.isNotEmpty()
+                ocrButton.alpha = if (pages.isNotEmpty()) 1f else 0.4f
+                if (pages.isEmpty()) {
+                    statusView.text = "No images found in that folder"
+                    Toast.makeText(this, "No images found in that folder", Toast.LENGTH_SHORT).show()
+                } else {
+                    title = folderTitle
+                    titleView.text = folderTitle
+                    setPages(pages.map { MangaPageSource(it) })
+                    statusView.text = "${pages.size} pages loaded from folder. Tap OCR + READ."
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * Walks a SAF tree with child-document queries. The provider order is arbitrary, so paths
+     * are sorted with the same natural comparator as archives. Caps keep a huge tree from
+     * freezing the reader.
+     */
+    private fun scanFolder(treeUri: Uri): List<String> {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val stack = java.util.ArrayDeque<Pair<String, String>>()
+        stack.add(rootId to "")
+        val visited = HashSet<String>()
+        val found = HashMap<String, String>()
+        var scanned = 0
+        while (stack.isNotEmpty() &&
+            found.size < MAX_FOLDER_PAGES &&
+            scanned < MAX_FOLDER_ENTRIES
+        ) {
+            val (docId, dirPath) = stack.removeLast()
+            if (!visited.add(docId)) continue
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            try {
+                contentResolver.query(children, projection, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext() &&
+                        found.size < MAX_FOLDER_PAGES &&
+                        scanned < MAX_FOLDER_ENTRIES
+                    ) {
+                        scanned++
+                        val childId = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: continue
+                        val mime = cursor.getString(2)
+                        val path = if (dirPath.isEmpty()) name else "$dirPath/$name"
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            stack.add(childId to path)
+                            continue
+                        }
+                        if (!MangaFolder.isImage(path, mime)) continue
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        found[path] = docUri.toString()
+                    }
+                }
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "manga folder query failed", t)
+            }
+        }
+        return MangaFolder.sortedPaths(found.keys.toList()).mapNotNull { found[it] }
     }
 
     private fun copyBounded(
@@ -1045,6 +1160,7 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         when (requestCode) {
             REQ_PICK -> handlePickedImages(data)
             REQ_PICK_ARCHIVE -> handlePickedArchive(data)
+            REQ_PICK_FOLDER -> handlePickedFolder(data)
         }
     }
 
@@ -1186,6 +1302,9 @@ class MangaReaderActivity : Activity(), Reader.Listener {
 
         private const val REQ_PICK = 42
         private const val REQ_PICK_ARCHIVE = 43
+        private const val REQ_PICK_FOLDER = 44
+        private const val MAX_FOLDER_PAGES = 500
+        private const val MAX_FOLDER_ENTRIES = 5000
         private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
     }
 }
