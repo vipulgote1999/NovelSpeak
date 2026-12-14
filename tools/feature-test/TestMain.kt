@@ -1,4 +1,6 @@
 import app.novelspeak.AudioExporter
+import app.novelspeak.CloneClip
+import app.novelspeak.WavReader
 import app.novelspeak.PronunciationRules
 import app.novelspeak.ReaderStyle
 import app.novelspeak.WavSink
@@ -476,6 +478,50 @@ fun main() {
     eq("exporter human size hours", AudioExporter.humanSize(172_800_044L), "165 MB")
     eq("exporter human size bytes", AudioExporter.humanSize(512L), "512 B")
     eq("exporter human size kb", AudioExporter.humanSize(1536L), "1.5 KB")
+
+    // =====================================================================================
+    // CloneClip: bounded inspection + WAV writing for reference clips
+    // =====================================================================================
+    fun sineTone(seconds: Double, rate: Int, amp: Float = 0.4f): FloatArray {
+        val n = (rate * seconds).toInt()
+        return FloatArray(n) { i ->
+            (amp * kotlin.math.sin(2.0 * kotlin.math.PI * 220.0 * i / rate)).toFloat()
+        }
+    }
+    val tmpDir = java.nio.file.Files.createTempDirectory("clone-clip-test").toFile()
+    fun temp(name: String, bytes: ByteArray): java.io.File =
+        java.io.File(tmpDir, name).apply { writeBytes(bytes) }
+
+    check("clone inspect missing file", !CloneClip.inspect(java.io.File(tmpDir, "nope.wav")).valid)
+    check(
+        "clone inspect rejects non-wav",
+        !CloneClip.inspect(temp("junk.wav", "not a wav file at all........".toByteArray())).valid
+    )
+    val huge = java.io.File(tmpDir, "huge.wav")
+    java.io.RandomAccessFile(huge, "rw").use { it.setLength(CloneClip.MAX_CLIP_BYTES + 1L) }
+    check("clone inspect rejects oversized", !CloneClip.inspect(huge).valid)
+    val short = CloneClip.inspect(temp("short.wav", CloneClip.wavBytes(sineTone(0.5, 16000), 16000)))
+    check("clone inspect rejects too-short speech", !short.valid, short.reason)
+    val goodFile = temp("good.wav", CloneClip.wavBytes(sineTone(4.0, 16000), 16000))
+    val good = CloneClip.inspect(goodFile)
+    check("clone inspect accepts 4s tone", good.valid, good.reason)
+    check("clone inspect reports ~4 cleaned seconds", good.cleanedSeconds > 3.5f, "${good.cleanedSeconds}")
+
+    val clipRoundTrip = floatArrayOf(0f, 0.5f, -0.5f, 1f, -1f, 2f)
+    val clipWav = CloneClip.wavBytes(clipRoundTrip, 24000)
+    eq("wavBytes header size", clipWav.size, 44 + clipRoundTrip.size * 2)
+    check("wavBytes RIFF magic", String(clipWav, 0, 4, Charsets.US_ASCII) == "RIFF")
+    val parsedWav = WavReader.parse(clipWav)
+    check("wavBytes round-trips through WavReader", parsedWav != null && parsedWav.sampleRate == 24000)
+    if (parsedWav != null) {
+        check(
+            "wavBytes round-trip values (clamped)",
+            kotlin.math.abs(parsedWav.samples[1] - 0.5f) < 0.001f &&
+                kotlin.math.abs(parsedWav.samples[3] - 1f) < 0.001f &&
+                kotlin.math.abs(parsedWav.samples[5] - 1f) < 0.001f,
+            parsedWav.samples.joinToString(",")
+        )
+    }
 
     // =====================================================================================
     println()

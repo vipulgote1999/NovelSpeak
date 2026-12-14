@@ -23,7 +23,7 @@ cast-chunker-test	cast,tts	app/src/app/novelspeak/SentenceSplitter.kt app/src/ap
 cast-store-test	cast,library	app/src/app/novelspeak/library/LibraryFile.kt app/src/app/novelspeak/library/LibraryStore.kt app/src/app/novelspeak/VoiceCatalog.kt app/src/app/novelspeak/SentenceSplitter.kt app/src/app/novelspeak/cast/CastModels.kt app/src/app/novelspeak/cast/CastStore.kt app/src/app/novelspeak/cast/CastCoordinator.kt app/src/app/novelspeak/cast/CastChunker.kt app/src/app/novelspeak/cast/DialogueParser.kt app/src/app/novelspeak/cast/VoiceCastPlanner.kt app/src/app/novelspeak/cast/VoiceSelection.kt app/src/app/novelspeak/library/SeriesGrouping.kt
 library-grid-test	library,ui	app/src/app/novelspeak/library/LibraryGrid.kt
 cast-voice-test	cast,tts	app/src/app/novelspeak/cast/VoiceSelection.kt
-feature-test	reader,export	app/src/app/novelspeak/PronunciationRules.kt app/src/app/novelspeak/ReaderStyle.kt app/src/app/novelspeak/AudioExporter.kt
+feature-test	reader,export	app/src/app/novelspeak/PronunciationRules.kt app/src/app/novelspeak/ReaderStyle.kt app/src/app/novelspeak/AudioExporter.kt app/src/app/novelspeak/WavReader.kt app/src/app/novelspeak/CloneClip.kt
 diagnostics-redaction-test	privacy,diagnostics	app/src/app/novelspeak/DiagnosticsRedaction.kt
 model-install-policy-test	model,tts	app/src/app/novelspeak/ModelInstallPolicy.kt
 model-validation-test	model,tts	app/src/app/novelspeak/ModelValidation.kt
