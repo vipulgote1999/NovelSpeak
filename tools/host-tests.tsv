@@ -7,7 +7,7 @@ cast-parser-test	cast,tts	app/src/app/novelspeak/cast/CastModels.kt app/src/app/
 url-input-test	url,web	app/src/app/novelspeak/UrlInput.kt
 chapter-url-test	extraction,url	app/src/app/novelspeak/ChapterUrls.kt
 audio-write-policy-test	playback,tts	app/src/app/novelspeak/AudioWritePolicy.kt
-preroll-policy-test	playback,tts	app/src/app/novelspeak/PrerollPolicy.kt
+preroll-policy-test	playback,tts	app/src/app/novelspeak/PrerollPolicy.kt app/src/app/novelspeak/RepeatPolicy.kt
 drain-guard-test	playback	app/src/app/novelspeak/DrainGuard.kt
 audio-dsp-test	playback,tts	app/src/app/novelspeak/AudioDsp.kt
 design-test	ui	app/src/app/novelspeak/Design.kt

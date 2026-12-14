@@ -1,4 +1,5 @@
 import app.novelspeak.PrerollPolicy
+import app.novelspeak.RepeatPolicy
 
 /**
  * Host-side regression for the Reader's preroll decisions.
@@ -59,6 +60,20 @@ fun main() {
     check("do not start without request", !PrerollPolicy.canStart(false, false, true))
     check("do not start while playing", !PrerollPolicy.canStart(true, true, true))
     check("do not start on skipped cursor", !PrerollPolicy.canStart(true, false, false))
+
+    // Repeat-sentence policy: coerced bounds, repeat budget, lookahead gating.
+    check("repeat off by default", !RepeatPolicy.enabled(0))
+    check("repeat negative is off", !RepeatPolicy.enabled(-3))
+    check("repeat positive is on", RepeatPolicy.enabled(2))
+    check("repeat huge coerces on", RepeatPolicy.enabled(99))
+    check("shouldRepeat first extra", RepeatPolicy.shouldRepeat(2, 0))
+    check("shouldRepeat second extra", RepeatPolicy.shouldRepeat(2, 1))
+    check("shouldRepeat exhausted", !RepeatPolicy.shouldRepeat(2, 2))
+    check("shouldRepeat off never", !RepeatPolicy.shouldRepeat(0, 0))
+    check("shouldRepeat coerces huge budget", RepeatPolicy.shouldRepeat(99, 4) && !RepeatPolicy.shouldRepeat(99, 5))
+    check("lookAhead off keeps requested", RepeatPolicy.lookAheadLimit(0, 3) == 3)
+    check("lookAhead on caps at cursor", RepeatPolicy.lookAheadLimit(2, 3) == 0)
+    check("lookAhead coerces requested", RepeatPolicy.lookAheadLimit(0, 99) == 5 && RepeatPolicy.lookAheadLimit(0, -1) == 0)
 
     println(if (failures == 0) "ALL PASS ($checks checks)" else "$failures FAILURES ($checks checks)")
     if (failures != 0) kotlin.system.exitProcess(1)
