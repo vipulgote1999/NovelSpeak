@@ -125,6 +125,10 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
     private lateinit var speakerView: TextView
     private lateinit var castButton: TextView
     private var storyBlocks: List<Reader.Block> = emptyList()
+
+    /** Previous web chapter for the auto-mode recap; cleared on imported/shared opens. */
+    private var previousChapterBlocks: List<Reader.Block> = emptyList()
+    private var previousChapterTitle: String = ""
     private var lastUnresolved = 0
     private val castCoordinator by lazy {
         CastCoordinator(NovelSpeakApp.instance.castStore)
@@ -3218,10 +3222,27 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
                             autoAppendStart = reader.state().total
                             storyBlocks = storyBlocks + blocks
                             val queue = if (p.storyCast) castChapter(chapterTitle, blocks) ?: blocks else blocks
-                            reader.appendContent(queue, chapterTitle)
+                            // Extractive recap of the previous chapter, prepended to the
+                            // queue only (never into storyBlocks, so cast reapply is clean).
+                            // Recap blocks borrow the new chapter's first blockIndex for
+                            // highlighting; the highlighted text is the chapter opening.
+                            val recapLines = if (p.recapBeforeNextChapter && previousChapterBlocks.isNotEmpty()) {
+                                RecapBuilder.recapSentences(
+                                    previousChapterTitle, previousChapterBlocks.map { it.text }
+                                )
+                            } else {
+                                emptyList()
+                            }
+                            val fullQueue = if (recapLines.isEmpty()) queue else
+                                recapLines.map { Reader.Block(it, blocks.first().blockIndex) } + queue
+                            reader.appendContent(fullQueue, chapterTitle)
+                            previousChapterBlocks = blocks
+                            previousChapterTitle = chapterTitle
                         } else {
                             autoAppendStart = 0
                             storyBlocks = blocks
+                            previousChapterBlocks = blocks
+                            previousChapterTitle = chapterTitle
                             val queue = if (p.storyCast) castChapter(chapterTitle, blocks) ?: blocks else blocks
                             reader.setContent(chapterTitle, queue)
                         }
@@ -3715,6 +3736,8 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             blocks
         }
         applyPronunciationRulesFor(null)
+        previousChapterBlocks = emptyList()
+        previousChapterTitle = ""
         reader.setContent(book.title, queue)
         val start = book.position.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
         if (start > 0) reader.seek(start)
@@ -4024,6 +4047,8 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             blocks
         }
         applyPronunciationRulesFor(null)
+        previousChapterBlocks = emptyList()
+        previousChapterTitle = ""
         reader.setContent("Shared text", queue)
         hideWallBanner()
         statusView.text = "Shared text · " + UiText.sentenceCount(blocks.size)
