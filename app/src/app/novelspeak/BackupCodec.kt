@@ -252,7 +252,8 @@ object BackupCodec {
         "nnapi", "auto_mode", "story_cast", "manga_translate", "highlight",
         "reader_mode", "autoscroll", "adblock_enabled", "adblock_cosmetic",
         "adblock_popups", "adblock_remove_params", "notifications_asked",
-        "reader_word_highlight", "tts_skip_silence", "model_catalog_auto"
+        "reader_word_highlight", "tts_skip_silence", "model_catalog_auto",
+        "recap_before_next_chapter"
     )
 
     private val STRING_SET_KEYS = setOf("adblock_allow_sites", "reader_off_sites")
