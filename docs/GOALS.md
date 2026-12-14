@@ -20,8 +20,8 @@ All releases are tagged and published with APK, AAB and checksums.
 
 ## Next priorities
 
-1. **Manga library shelf and folder import** — keep imported chapters, covers and resume
-   position; import a folder tree in one action.
+1. **Manga library shelf** — keep imported chapters, covers and resume position. Folder-tree
+   import shipped in 1.8.0; the shelf is the remaining piece.
 2. **Panel-aware reading order** — stop ordering unrelated panels in the same row as one
    sentence; keep the current block fallback.
 3. **Reading quality** — ultra-short lines and emotional range remain the open TTS quality
