@@ -90,6 +90,20 @@ class AudioDsp(sampleRateHz: Int = 24000) {
         /** Kept around the first/last speech sample so trimming cannot clip an onset/decay. */
         private const val TRIM_PAD_MS = 10
 
+        /** Longest user-configurable pause between sentences (Settings slider ceiling). */
+        const val MAX_GAP_MS = 2000
+
+        /**
+         * Silent samples for the pause-between-sentences setting. [gapMs] is coerced to
+         * 0..[MAX_GAP_MS]; a non-positive rate or a zero coerced gap returns an empty array so
+         * callers can skip the extra player write entirely (today's behaviour).
+         */
+        fun gapSamples(sampleRateHz: Int, gapMs: Int): FloatArray {
+            val ms = gapMs.coerceIn(0, MAX_GAP_MS)
+            if (sampleRateHz <= 0 || ms <= 0) return FloatArray(0)
+            return FloatArray(sampleRateHz * ms / 1000)
+        }
+
         /**
          * Trims leading/trailing silence from one synthesized sentence (P1.5 "skip silence").
          *
