@@ -272,6 +272,7 @@ class SettingsActivity : Activity() {
             prefs.ttsSkipSilence = false
             prefs.ttsPitch = 1.0f
             prefs.ttsSentenceGapMs = 0
+            prefs.ttsRepeatSentenceTimes = 0
             prefs.sleepTimerMinutes = 0
             prefs.modelCatalogAuto = true
             status.text = "Defaults restored"
@@ -500,6 +501,23 @@ class SettingsActivity : Activity() {
         ) { v ->
             prefs.ttsSentenceGapMs = v * 100
         }
+        sliderRow(
+            playbackCard, "Repeat each sentence", 0, 5,
+            prefs.ttsRepeatSentenceTimes.coerceIn(0, 5),
+            format = { v ->
+                when (v) {
+                    0 -> "Off"
+                    1 -> "1 extra play"
+                    else -> "$v extra plays"
+                }
+            }
+        ) { v ->
+            prefs.ttsRepeatSentenceTimes = v
+        }
+        playbackCard.addView(note(
+            "While repeat is on, sentences are played one at a time without look-ahead " +
+                "rendering, so repeats stay in order; sentence changes may feel slightly slower."
+        ))
         playbackCard.addView(note(
             "Digital gain up to +9.5 dB, and pitch up/down 20% without changing speed where " +
                 "the device supports it. Speech speed is set in Speed above."
@@ -1083,6 +1101,7 @@ class SettingsActivity : Activity() {
         prefs.ttsSkipSilence = false
         prefs.ttsPitch = 1.0f
         prefs.ttsSentenceGapMs = 0
+        prefs.ttsRepeatSentenceTimes = 0
         prefs.sleepTimerMinutes = 0
         prefs.modelCatalogAuto = true
         status.text = "Defaults restored"
