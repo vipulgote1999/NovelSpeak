@@ -39,6 +39,13 @@ All releases are tagged and published with APK, AAB and checksums.
 ## Working agreement
 
 - No Gradle, Hilt, Robolectric, Espresso or JUnit. Host tests are plain Kotlin harnesses.
+- **Offline-first gate for every feature:** works fully offline after a one-time consent-gated
+  download; adds no latency to the streaming playback pipeline (generation-ahead/preroll budgets
+  unchanged); states its CPU/RAM/storage/battery budget with a low-end fallback (one resident
+  neural model, threads coerced to cores, system-TTS/narrator fallbacks). Background work is
+  Wi-Fi/idle-gated, single-flight and capped; bulk audio pre-rendering and server/LLM-dependent
+  variants are rejected. See §3.1 of
+  [big-feature-gaps-2026-12.md](competitive-analysis/big-feature-gaps-2026-12.md).
 - One file per commit by default; keep each commit independently reversible.
 - While working: `tools/test-changed.sh`; before completion: `tools/test-all.sh --quick`.
 - Release only from a clean tree with the full host/browser gate green and the release
