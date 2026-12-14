@@ -419,6 +419,12 @@ class SherpaEngine(
                 player.startIfBuffered()
                 // Ramp the sentence tail to silence before the next one starts.
                 if (sink.wrote) player.endSentence()
+                // Pause-between-sentences: queued after the held-back chunk flush above and
+                // this sentence's tail ramp, before the boundary frame is captured.
+                if (sink.wrote) {
+                    val gap = AudioDsp.gapSamples(sampleRate, prefs.ttsSentenceGapMs)
+                    if (gap.isNotEmpty()) player.write(gap)
+                }
                 val end = player.writtenFrames
                 DiagLog.line(
                     ctx,
