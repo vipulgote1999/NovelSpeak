@@ -6,6 +6,8 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-14
+
 ### Added
 
 - **Manga folder import.** Choose **Folder** in the manga reader, grant access to a folder
