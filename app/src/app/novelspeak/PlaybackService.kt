@@ -16,7 +16,16 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import app.novelspeak.library.AutoLibrary
+import app.novelspeak.library.LibraryEntry
+import app.novelspeak.library.LibraryStore
+import app.novelspeak.library.MangaShelfEntry
+import app.novelspeak.library.MangaShelfStore
+import app.novelspeak.library.PrefsLibraryStorage
+import app.novelspeak.library.PrefsMangaShelfStorage
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -173,9 +182,24 @@ class PlaybackService : Service(), Reader.Listener {
                         DiagLog.line(this@PlaybackService, "media onSkipToPrevious")
                         prevSentence()
                     }
+
+                    override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+                        DiagLog.line(this@PlaybackService, "media onPlayFromMediaId id=${mediaId?.take(60)}")
+                        val target = AutoLibrary.parsePlayTarget(
+                            mediaId.orEmpty(), autoEntries(), autoShelf()
+                        ) ?: return
+                        playAutoTarget(target)
+                    }
+
+                    override fun onPlayFromSearch(query: String?, extras: Bundle?) {
+                        DiagLog.line(this@PlaybackService, "media onPlayFromSearch q=${query?.take(60)}")
+                        val hit = AutoLibrary.search(autoEntries(), query.orEmpty()) ?: return
+                        playAutoTarget(AutoLibrary.PlayTarget.Chapter(hit.url, hit.sentenceIndex))
+                    }
                 })
                 isActive = true
             }
+            sharedSession = session
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wake = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
@@ -286,6 +310,7 @@ class PlaybackService : Service(), Reader.Listener {
         }
         abandonFocus()
         releaseWake()
+        sharedSession = null
         try {
             session?.release()
         } catch (t: Throwable) {
@@ -300,6 +325,41 @@ class PlaybackService : Service(), Reader.Listener {
     }
 
     // ------------------------------------------------------------------ transport
+
+    /** Library entries for Auto browse/search; empty on any store failure. */
+    private fun autoEntries(): List<LibraryEntry> = try {
+        LibraryStore(PrefsLibraryStorage(this)).listEntries()
+    } catch (t: Throwable) {
+        DiagLog.exception(this, "auto library read failed", t)
+        emptyList()
+    }
+
+    /** Manga shelf entries for Auto browse; empty on any store failure. */
+    private fun autoShelf(): List<MangaShelfEntry> = try {
+        MangaShelfStore(PrefsMangaShelfStorage(this)).list()
+    } catch (t: Throwable) {
+        DiagLog.exception(this, "auto shelf read failed", t)
+        emptyList()
+    }
+
+    /** Launches the reader UI for an Auto selection; playback then follows existing paths. */
+    private fun playAutoTarget(target: AutoLibrary.PlayTarget) {
+        try {
+            val intent = when (target) {
+                is AutoLibrary.PlayTarget.Chapter -> Intent(this, MainActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse(target.url))
+                    .putExtra(LibraryActivity.EXTRA_RESUME_SENTENCE, target.resumeSentence)
+                    .putExtra(LibraryActivity.EXTRA_FROM_LIBRARY, true)
+                    .putExtra(LibraryActivity.EXTRA_AUTO_PLAY, true)
+                is AutoLibrary.PlayTarget.MangaArchive -> Intent(this, MangaReaderActivity::class.java)
+                    .putExtra(MangaReaderActivity.EXTRA_ARCHIVE_URI, target.uri)
+            }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (t: Throwable) {
+            DiagLog.exception(this, "auto play target launch failed", t)
+        }
+    }
 
     private fun play() {
         val reader = NovelSpeakApp.instance.reader
@@ -695,6 +755,12 @@ class PlaybackService : Service(), Reader.Listener {
          * audio that would be muted and silently consumed.
          */
         @Volatile private var focusInterrupted = false
+
+        /**
+         * The live media session, published for AutoBrowserService so the car controls the
+         * same session this service updates. Null while the service is destroyed.
+         */
+        @Volatile var sharedSession: MediaSession? = null
 
         fun isFocusInterrupted(): Boolean = focusInterrupted
 
