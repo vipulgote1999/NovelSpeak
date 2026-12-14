@@ -1333,6 +1333,9 @@ class LibraryActivity : Activity() {
         /** Extra: true when the launch came from this library screen. */
         const val EXTRA_FROM_LIBRARY = "fromLibrary"
 
+        /** Extra: true when playback should start as soon as extraction finishes (Android Auto). */
+        const val EXTRA_AUTO_PLAY = "autoPlay"
+
         /** Extra: id of a stored import (EPUB/PDF/text) to open in the reader. */
         const val EXTRA_IMPORT_ID = "importId"
 
