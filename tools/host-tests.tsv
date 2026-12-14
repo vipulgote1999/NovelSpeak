@@ -37,3 +37,4 @@ manga-shelf-test	manga,library	app/src/app/novelspeak/library/LibraryStore.kt ap
 feed-test	feed	app/src/app/novelspeak/library/FeedParser.kt
 recap-test	recap	app/src/app/novelspeak/RecapBuilder.kt app/src/app/novelspeak/library/LibraryStore.kt app/src/app/novelspeak/library/LibraryFile.kt app/src/app/novelspeak/library/SeriesGrouping.kt
 auto-library-test	auto,library	app/src/app/novelspeak/library/LibraryStore.kt app/src/app/novelspeak/library/LibraryFile.kt app/src/app/novelspeak/library/SeriesGrouping.kt app/src/app/novelspeak/library/MangaShelfStore.kt app/src/app/novelspeak/library/AutoLibrary.kt
+update-check-test	updates	app/src/app/novelspeak/library/NextLinkParser.kt app/src/app/novelspeak/library/UpdateChecks.kt
