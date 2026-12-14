@@ -45,7 +45,12 @@ playback run on local files rather than blocked CDN requests.
 CBZ and ZIP chapters can be opened from the manga reader's **Open** action or from a file
 manager. The importer ignores macOS resource forks, hidden files and non-image entries, sorts
 pages naturally (`page2` before `page10`), and copies images into a pruned cache under
-per-entry and total byte limits. Folder/tree import is not supported yet.
+per-entry and total byte limits.
+
+**Folder** walks an `ACTION_OPEN_DOCUMENT_TREE` selection with child-document queries, keeps
+the same natural order across nested directories, and ignores hidden/macOS/non-image entries.
+It is capped at 500 pages and 5,000 scanned entries; the reader keeps persistable read access
+to the chosen tree.
 
 ## Regressions
 
