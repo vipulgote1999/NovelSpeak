@@ -269,6 +269,13 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(K_TTS_SKIP_SILENCE, false)
         set(v) = sp.edit().putBoolean(K_TTS_SKIP_SILENCE, v).apply()
 
+    /** Extra plays of every sentence (0 = off, coerced to 0..RepeatPolicy.MAX_REPEATS). */
+    var ttsRepeatSentenceTimes: Int
+        get() = sp.getInt(K_TTS_REPEAT_SENTENCES, 0).coerceIn(0, RepeatPolicy.MAX_REPEATS)
+        set(v) = sp.edit()
+            .putInt(K_TTS_REPEAT_SENTENCES, v.coerceIn(0, RepeatPolicy.MAX_REPEATS))
+            .apply()
+
     /** Extra pause inserted between sentences, ms (0 = off, coerced to 0..2000). */
     var ttsSentenceGapMs: Int
         get() = sp.getInt(K_TTS_SENTENCE_GAP_MS, 0).coerceIn(0, AudioDsp.MAX_GAP_MS)
@@ -416,6 +423,7 @@ class Prefs(ctx: Context) {
         private const val K_TTS_VOLUME_BOOST = "tts_volume_boost"
         private const val K_TTS_SKIP_SILENCE = "tts_skip_silence"
         private const val K_TTS_SENTENCE_GAP_MS = "tts_sentence_gap_ms"
+        private const val K_TTS_REPEAT_SENTENCES = "tts_repeat_sentences"
         private const val K_TTS_PITCH = "tts_pitch"
         private const val K_PRONUNCIATION_RULES = "pronunciation_rules"
         private const val K_PRONUNCIATION_SITE_PREFIX = "pron_rules_site_"
