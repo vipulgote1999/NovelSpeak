@@ -1,9 +1,10 @@
 package app.novelspeak
 
 /**
- * Deterministic encoder for the library backup file (export-only v1; restore is a later
- * phase). Hand-rolled JSON so the format is byte-for-byte identical on device and in the
- * host harness, with no Android `org.json` dependency on the test path.
+ * Deterministic encoder/decoder for the library backup file. Hand-rolled JSON so the format
+ * is byte-for-byte identical on device and in the host harness, with no Android `org.json`
+ * dependency on the test path. [decode] is all-or-nothing: any malformation yields null and
+ * the caller writes nothing.
  *
  * Shape: `{"format":"novelspeak-backup","version":N,"createdAtEpochMs":X,"entries":{...}}`
  * Entry keys are emitted in sorted order. The output never exceeds [MAX_BYTES] UTF-8 bytes:
@@ -16,6 +17,183 @@ object BackupCodec {
 
     /** Hard ceiling on the backup file size (1 MiB of UTF-8). */
     const val MAX_BYTES: Int = 1_048_576
+
+    /** Largest input [decode] will consider (encoder output plus slack for whitespace). */
+    const val MAX_DECODE_BYTES: Int = MAX_BYTES + 65_536
+
+    /** Only backup format version this build can restore. */
+    const val SUPPORTED_VERSION: Int = 1
+
+    data class Decoded(
+        val formatVersion: Int,
+        val createdAtEpochMs: Long,
+        val entries: Map<String, String>
+    )
+
+    /**
+     * Parses a backup produced by [encode]. Returns null for oversized input, malformed
+     * JSON, a wrong `format` tag, an unsupported `version`, missing/non-object `entries`,
+     * non-string entry values, or trailing garbage. Unknown top-level primitive keys are
+     * ignored; duplicate keys are last-wins.
+     */
+    fun decode(text: String): Decoded? {
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_DECODE_BYTES) return null
+        val cursor = Cursor(text)
+        var format: String? = null
+        var version: Int? = null
+        var createdAt: Long? = null
+        var entries: Map<String, String>? = null
+        if (!cursor.expect('{')) return null
+        if (!cursor.skipWsConsume('}')) {
+            while (true) {
+                val key = cursor.parseString() ?: return null
+                if (!cursor.expect(':')) return null
+                when (key) {
+                    "format" -> format = cursor.parseString() ?: return null
+                    "version" -> version = cursor.parseNumber()?.toIntOrNull() ?: return null
+                    "createdAtEpochMs" -> createdAt = cursor.parseNumber()?.toLongOrNull() ?: return null
+                    "entries" -> entries = cursor.parseStringMap() ?: return null
+                    else -> if (!cursor.skipPrimitive()) return null
+                }
+                if (cursor.skipWsConsume('}')) break
+                if (!cursor.expect(',')) return null
+            }
+        }
+        cursor.skipWs()
+        if (!cursor.atEnd()) return null
+        if (format != "novelspeak-backup") return null
+        val v = version ?: return null
+        if (v != SUPPORTED_VERSION) return null
+        return Decoded(v, createdAt ?: 0L, entries ?: return null)
+    }
+
+    /** Minimal cursor over the backup text; every failure path returns null/false. */
+    private class Cursor(private val text: String) {
+        private var pos = 0
+
+        fun atEnd(): Boolean = pos >= text.length
+
+        fun skipWs() {
+            while (pos < text.length && text[pos].isWhitespace()) pos++
+        }
+
+        fun skipWsConsume(c: Char): Boolean {
+            skipWs()
+            return if (pos < text.length && text[pos] == c) {
+                pos++
+                true
+            } else {
+                false
+            }
+        }
+
+        fun expect(c: Char): Boolean = skipWsConsume(c)
+
+        fun parseString(): String? {
+            skipWs()
+            if (pos >= text.length || text[pos] != '"') return null
+            pos++
+            val sb = StringBuilder()
+            while (pos < text.length) {
+                val c = text[pos++]
+                when (c) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        if (pos >= text.length) return null
+                        when (val e = text[pos++]) {
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'u' -> {
+                                if (pos + 4 > text.length) return null
+                                val hex = text.substring(pos, pos + 4)
+                                val code = hex.toIntOrNull(16) ?: return null
+                                sb.append(code.toChar())
+                                pos += 4
+                            }
+                            else -> return null
+                        }
+                    }
+                    else -> {
+                        if (c.code < 0x20) return null
+                        sb.append(c)
+                    }
+                }
+            }
+            return null
+        }
+
+        /** Reads a JSON number token (optional minus, digits, optional fraction/exponent). */
+        fun parseNumber(): String? {
+            skipWs()
+            val start = pos
+            if (pos < text.length && text[pos] == '-') pos++
+            var digits = 0
+            while (pos < text.length && text[pos].isDigit()) {
+                pos++
+                digits++
+            }
+            if (digits == 0) return null
+            if (pos < text.length && text[pos] == '.') {
+                pos++
+                var frac = 0
+                while (pos < text.length && text[pos].isDigit()) {
+                    pos++
+                    frac++
+                }
+                if (frac == 0) return null
+            }
+            if (pos < text.length && (text[pos] == 'e' || text[pos] == 'E')) {
+                pos++
+                if (pos < text.length && (text[pos] == '+' || text[pos] == '-')) pos++
+                var exp = 0
+                while (pos < text.length && text[pos].isDigit()) {
+                    pos++
+                    exp++
+                }
+                if (exp == 0) return null
+            }
+            return text.substring(start, pos)
+        }
+
+        /** Skips a string/number/true/false/null primitive; objects/arrays are rejected. */
+        fun skipPrimitive(): Boolean {
+            skipWs()
+            if (pos >= text.length) return false
+            return when (text[pos]) {
+                '"' -> parseString() != null
+                't' -> consumeLiteral("true")
+                'f' -> consumeLiteral("false")
+                'n' -> consumeLiteral("null")
+                else -> parseNumber() != null
+            }
+        }
+
+        private fun consumeLiteral(literal: String): Boolean {
+            if (!text.regionMatches(pos, literal, 0, literal.length)) return false
+            pos += literal.length
+            return true
+        }
+
+        fun parseStringMap(): Map<String, String>? {
+            if (!expect('{')) return null
+            val out = LinkedHashMap<String, String>()
+            if (skipWsConsume('}')) return out
+            while (true) {
+                val key = parseString() ?: return null
+                if (!expect(':')) return null
+                val value = parseString() ?: return null
+                out[key] = value
+                if (skipWsConsume('}')) return out
+                if (!expect(',')) return null
+            }
+        }
+    }
 
     fun encode(formatVersion: Int, createdAtEpochMs: Long, entries: Map<String, String>): String {
         val sb = StringBuilder()
