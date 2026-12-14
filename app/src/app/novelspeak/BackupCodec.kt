@@ -218,6 +218,54 @@ object BackupCodec {
         return sb.toString()
     }
 
+    /** Stored type of one preference key, for typed restore (see [keyKind]). */
+    enum class KeyKind { INT, FLOAT, BOOLEAN, STRING_SET, STRING, DENY, SKIP }
+
+    /**
+     * Classifies one preference key for restore. The registry is audited against the Prefs
+     * getters (2026-12-14): snapshot values are all strings, so restore must rewrite each
+     * key with its true type — a String stored under an Int key would crash the getter.
+     * DENY covers the clone-clip filesystem path and one-time migration flags; unknown keys
+     * are SKIP (never written), so a crafted backup cannot plant arbitrary preferences.
+     * Keep in sync with `Prefs` K_* constants when adding new settings.
+     */
+    fun keyKind(key: String): KeyKind = when {
+        key in DENY_KEYS -> KeyKind.DENY
+        key.startsWith("pron_rules_site_") -> KeyKind.STRING
+        key in INT_KEYS -> KeyKind.INT
+        key in FLOAT_KEYS -> KeyKind.FLOAT
+        key in BOOLEAN_KEYS -> KeyKind.BOOLEAN
+        key in STRING_SET_KEYS -> KeyKind.STRING_SET
+        key in STRING_KEYS -> KeyKind.STRING
+        else -> KeyKind.SKIP
+    }
+
+    private val INT_KEYS = setOf(
+        "kokoro_sid", "supertonic_style", "threads", "prefetch", "max_chars",
+        "reader_font_scale", "reader_line_height", "reader_width_px",
+        "tts_sentence_gap_ms", "tts_repeat_sentences", "sleep_timer_minutes"
+    )
+
+    private val FLOAT_KEYS = setOf("speed", "tts_volume_boost", "tts_pitch")
+
+    private val BOOLEAN_KEYS = setOf(
+        "nnapi", "auto_mode", "story_cast", "manga_translate", "highlight",
+        "reader_mode", "autoscroll", "adblock_enabled", "adblock_cosmetic",
+        "adblock_popups", "adblock_remove_params", "notifications_asked",
+        "reader_word_highlight", "tts_skip_silence", "model_catalog_auto"
+    )
+
+    private val STRING_SET_KEYS = setOf("adblock_allow_sites", "reader_off_sites")
+
+    private val STRING_KEYS = setOf(
+        "engine", "model", "zipvoice_transcript", "system_voice", "system_voice_label",
+        "manga_ocr_lang", "manga_target_lang", "manga_reading_direction",
+        "reader_font_family", "reader_theme", "recent_urls", "pronunciation_rules",
+        "last_url", "library_v1", "cast_v1", "manga_shelf_v1"
+    )
+
+    private val DENY_KEYS = setOf("pocket_voice", "tuning_v2", "tuning_v3", "tuning_v4")
+
     /** JSON string literal (with surrounding quotes) for [value]. */
     private fun escape(value: String): String {
         val sb = StringBuilder(value.length + 2)
