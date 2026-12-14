@@ -100,6 +100,9 @@ fun main() {
     eq("kind unknown skipped", kind("some_future_key"), BackupCodec.KeyKind.SKIP)
     eq("kind feed url string", kind("feed_last_url"), BackupCodec.KeyKind.STRING)
     eq("kind recap bool", kind("recap_before_next_chapter"), BackupCodec.KeyKind.BOOLEAN)
+    eq("kind update enabled bool", kind("update_check_enabled"), BackupCodec.KeyKind.BOOLEAN)
+    eq("kind update last-run int", kind("update_last_check_sec"), BackupCodec.KeyKind.INT)
+    eq("kind update notified set", kind("update_check_notified"), BackupCodec.KeyKind.STRING_SET)
 
     if (failures > 0) {
         println("$failures FAILURES")
