@@ -6,6 +6,12 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Manga folder import.** Choose **Folder** in the manga reader, grant access to a folder
+  tree, and read every image below it in natural path order. Hidden files, `__MACOSX`,
+  `Thumbs.db` and non-images are ignored; the walk is capped at 500 pages / 5,000 entries.
+
 ## [1.7.0] - 2026-12-07
 
 ### Added
