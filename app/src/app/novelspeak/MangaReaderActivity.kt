@@ -29,6 +29,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.novelspeak.library.MangaShelfEntry
+import app.novelspeak.library.MangaShelfStore
+import app.novelspeak.library.PrefsMangaShelfStorage
 import app.novelspeak.manga.MangaArchive
 import app.novelspeak.manga.MangaArchiveExtractor
 import app.novelspeak.manga.MangaCue
@@ -76,6 +79,13 @@ class MangaReaderActivity : Activity(), Reader.Listener {
     private val loader by lazy { MangaPageLoader(this) }
 
     private val pages = ArrayList<MangaPageSource>()
+
+    /** Imported-chapter shelf (folder/archive sources only; browser chapters excluded). */
+    private val shelfStore by lazy { MangaShelfStore(PrefsMangaShelfStorage(this)) }
+    private var shelfSourceUri: String? = null
+    private var shelfLastRecordedPage = -1
+    private var shelfResumePage = -1
+
     private val cues = ArrayList<MangaCue>()
     private val cueByReaderIndex = HashMap<Int, MangaCue>()
 
@@ -306,6 +316,9 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         actions.addView(
             textAction("Sample", "Load the bundled manga sample") { loadSample() }
         )
+        actions.addView(
+            textAction("Shelf", "Your imported manga chapters") { showShelfDialog() }
+        )
         ocrButton = textAction("OCR + Read", "Run OCR on these pages and read") {
             startSession()
         }.apply {
@@ -444,6 +457,8 @@ class MangaReaderActivity : Activity(), Reader.Listener {
     }
 
     private fun loadSample() {
+        shelfSourceUri = null
+        shelfResumePage = -1
         try {
             val f = File(cacheDir, "manga-sample.png")
             assets.open("manga-sample.png").use { input ->
@@ -565,7 +580,13 @@ class MangaReaderActivity : Activity(), Reader.Listener {
                 if (result != null && result.pages.isNotEmpty()) {
                     title = result.title
                     titleView.text = result.title
+                    shelfSourceUri = uri.toString()
+                    shelfLastRecordedPage = -1
+                    shelfResumePage = shelfStore.upsert(
+                        uri.toString(), MangaShelfStore.KIND_ARCHIVE, result.title, result.pages.size
+                    )?.lastPage ?: -1
                     setPages(result.pages.map { MangaPageSource(Uri.fromFile(it).toString()) })
+                    if (shelfResumePage > 0) feedView.scrollToPage(shelfResumePage, smooth = false)
                     statusView.text =
                         "${result.pages.size} pages loaded from archive. Tap OCR + READ."
                 } else {
@@ -575,6 +596,94 @@ class MangaReaderActivity : Activity(), Reader.Listener {
                 }
             }
         }.start()
+    }
+
+    /** Records shelf progress only when the highlighted page actually changed. */
+    private fun recordShelfPage(pageIndex: Int) {
+        val source = shelfSourceUri ?: return
+        if (pageIndex == shelfLastRecordedPage) return
+        shelfLastRecordedPage = pageIndex
+        try {
+            shelfStore.recordPage(source, pageIndex)
+        } catch (t: Throwable) {
+            // Best-effort bookkeeping; never interrupt reading.
+        }
+    }
+
+    private fun showShelfDialog() {
+        val entries = shelfStore.list()
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Shelf is empty — import a CBZ/ZIP archive or a folder", Toast.LENGTH_LONG).show()
+            return
+        }
+        val dateFormat = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Manga shelf")
+            .setView(list)
+            .setNegativeButton("Close", null)
+            .create()
+        for (entry in entries) {
+            val kindLabel = if (entry.kind == MangaShelfStore.KIND_ARCHIVE) "Archive" else "Folder"
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                isClickable = true
+                setOnClickListener {
+                    dialog.dismiss()
+                    reopenShelfEntry(entry)
+                }
+            }
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            texts.addView(TextView(this).apply {
+                text = entry.title
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(Palette.TEXT)
+                maxLines = 2
+            })
+            texts.addView(TextView(this).apply {
+                val pages = "${entry.pageCount} pages"
+                val at = if (entry.pageCount > 0) " · page ${entry.lastPage + 1} of ${entry.pageCount}" else ""
+                text = "$kindLabel · $pages$at · ${dateFormat.format(java.util.Date(entry.updatedAt))}"
+                textSize = 12f
+                setTextColor(Palette.MUTED)
+            })
+            row.addView(texts)
+            row.addView(TextView(this).apply {
+                text = "Remove"
+                textSize = 13f
+                setTextColor(Palette.AMBER)
+                setPadding(dp(12), dp(8), dp(4), dp(8))
+                isClickable = true
+                contentDescription = "Remove ${entry.title} from shelf"
+                setOnClickListener {
+                    shelfStore.remove(entry.sourceUri)
+                    if (shelfSourceUri == entry.sourceUri) shelfSourceUri = null
+                    dialog.dismiss()
+                    Toast.makeText(this@MangaReaderActivity, "Removed from shelf", Toast.LENGTH_SHORT).show()
+                }
+            })
+            list.addView(row)
+        }
+        dialog.show()
+    }
+
+    private fun reopenShelfEntry(entry: MangaShelfEntry) {
+        shelfSourceUri = entry.sourceUri
+        shelfLastRecordedPage = -1
+        shelfResumePage = entry.lastPage
+        when (entry.kind) {
+            MangaShelfStore.KIND_ARCHIVE -> importArchive(Uri.parse(entry.sourceUri), entry.title)
+            else -> importFolder(Uri.parse(entry.sourceUri))
+        }
     }
 
     private fun handlePickedFolder(data: Intent?) {
@@ -614,7 +723,13 @@ class MangaReaderActivity : Activity(), Reader.Listener {
                 } else {
                     title = folderTitle
                     titleView.text = folderTitle
+                    shelfSourceUri = treeUri.toString()
+                    shelfLastRecordedPage = -1
+                    shelfResumePage = shelfStore.upsert(
+                        treeUri.toString(), MangaShelfStore.KIND_FOLDER, folderTitle, pages.size
+                    )?.lastPage ?: -1
                     setPages(pages.map { MangaPageSource(it) })
+                    if (shelfResumePage > 0) feedView.scrollToPage(shelfResumePage, smooth = false)
                     statusView.text = "${pages.size} pages loaded from folder. Tap OCR + READ."
                 }
             }
@@ -998,6 +1113,7 @@ class MangaReaderActivity : Activity(), Reader.Listener {
         val cue = cueByReaderIndex[blockIndex] ?: return
         activeCue = cue
         activePage = cue.pageIndex
+        recordShelfPage(cue.pageIndex)
         currentText.text = cue.text
         if (cue.originalText.isNotBlank() && cue.originalText != cue.text) {
             originalText.text = cue.originalText
