@@ -243,7 +243,8 @@ object BackupCodec {
     private val INT_KEYS = setOf(
         "kokoro_sid", "supertonic_style", "threads", "prefetch", "max_chars",
         "reader_font_scale", "reader_line_height", "reader_width_px",
-        "tts_sentence_gap_ms", "tts_repeat_sentences", "sleep_timer_minutes"
+        "tts_sentence_gap_ms", "tts_repeat_sentences", "sleep_timer_minutes",
+        "update_last_check_sec"
     )
 
     private val FLOAT_KEYS = setOf("speed", "tts_volume_boost", "tts_pitch")
@@ -253,10 +254,12 @@ object BackupCodec {
         "reader_mode", "autoscroll", "adblock_enabled", "adblock_cosmetic",
         "adblock_popups", "adblock_remove_params", "notifications_asked",
         "reader_word_highlight", "tts_skip_silence", "model_catalog_auto",
-        "recap_before_next_chapter"
+        "recap_before_next_chapter", "update_check_enabled"
     )
 
-    private val STRING_SET_KEYS = setOf("adblock_allow_sites", "reader_off_sites")
+    private val STRING_SET_KEYS = setOf(
+        "adblock_allow_sites", "reader_off_sites", "update_check_notified"
+    )
 
     private val STRING_KEYS = setOf(
         "engine", "model", "zipvoice_transcript", "system_voice", "system_voice_label",
