@@ -173,6 +173,9 @@ class LibraryStore(
     /** All entries, most recently updated first. */
     fun listEntries(): List<LibraryEntry> = load()
 
+    /** Stored chapters grouped into series (see [SeriesGrouping]), newest series first. */
+    fun seriesList(): List<SeriesGrouping.SeriesGroup> = SeriesGrouping.group(load())
+
     /** One entry by exact url, or null. */
     fun getEntry(url: String): LibraryEntry? {
         val cleanUrl = url.trim()
