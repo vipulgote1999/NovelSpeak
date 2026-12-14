@@ -44,6 +44,7 @@ class NovelSpeakApp : Application() {
         }
 
         prefs = Prefs(this)
+        if (prefs.updateCheckEnabled) UpdateChecker.schedule(this)
         player = PcmPlayer()
         reader = Reader(this)
         castStore = CastStore(PrefsCastStorage(this))
