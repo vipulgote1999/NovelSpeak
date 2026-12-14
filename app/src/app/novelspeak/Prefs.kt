@@ -402,6 +402,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString(K_LAST_URL, null)
         set(v) = sp.edit().putString(K_LAST_URL, v).apply()
 
+    /** Last RSS/OPDS feed URL opened from the library feed dialog (prompt default). */
+    var lastFeedUrl: String
+        get() = sp.getString(K_FEED_LAST_URL, "") ?: ""
+        set(v) = sp.edit().putString(K_FEED_LAST_URL, v).apply()
+
     companion object {
         const val ENGINE_SYSTEM = "system"
         const val ENGINE_SHERPA = "sherpa"
@@ -464,6 +469,7 @@ class Prefs(ctx: Context) {
         private const val K_SLEEP_TIMER = "sleep_timer_minutes"
         private const val K_MODEL_CATALOG_AUTO = "model_catalog_auto"
         private const val K_LAST_URL = "last_url"
+        private const val K_FEED_LAST_URL = "feed_last_url"
 
         val FONT_FAMILIES = setOf("serif", "sans", "dyslexic")
         val READER_THEMES = setOf("dark", "sepia", "light")
