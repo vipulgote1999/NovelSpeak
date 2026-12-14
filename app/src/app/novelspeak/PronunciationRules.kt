@@ -66,6 +66,27 @@ object PronunciationRules {
     fun applyRules(text: String, config: String?): String = apply(text, parse(config))
 
     /**
+     * Merges a global table with a per-site table (e.g. skip phrases for one novel site).
+     * Matching is case-insensitive on the source, as in [parse]: a site rule replaces the
+     * global rule for the same source, global order is preserved, site-only rules are
+     * appended in file order, and the result is capped at [MAX_RULES]. An empty site table
+     * returns [global] unchanged.
+     */
+    fun merge(global: List<Rule>, site: List<Rule>): List<Rule> {
+        if (site.isEmpty()) return global.take(MAX_RULES)
+        val bySource = LinkedHashMap<String, Rule>()
+        for (rule in global) {
+            if (rule.from.isEmpty()) continue
+            bySource[rule.from.lowercase()] = rule
+        }
+        for (rule in site) {
+            if (rule.from.isEmpty()) continue
+            bySource[rule.from.lowercase()] = rule
+        }
+        return bySource.values.take(MAX_RULES).toList()
+    }
+
+    /**
      * Applies [rules] to [text]. Longest source wins, single pass, case-insensitive,
      * word-boundary aware. A replacement is truncated to [MAX_REPLACEMENT_CHARS].
      */
