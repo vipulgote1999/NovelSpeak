@@ -286,6 +286,24 @@ class Prefs(ctx: Context) {
         get() = sp.getString(K_PRONUNCIATION_RULES, "") ?: ""
         set(v) = sp.edit().putString(K_PRONUNCIATION_RULES, v).apply()
 
+    /**
+     * Per-site pronunciation/skip rules for one registrable domain, raw editor text like
+     * [pronunciationRules]. Blank site = no site table. Keys are built from the caller-supplied
+     * registrable domain (see PublicSuffixList); the site is trimmed/lowercased here so stray
+     * casing cannot split one site's rules in two.
+     */
+    fun pronunciationRulesForSite(site: String): String {
+        val s = site.trim().lowercase()
+        if (s.isEmpty()) return ""
+        return sp.getString(K_PRONUNCIATION_SITE_PREFIX + s, "") ?: ""
+    }
+
+    fun setPronunciationRulesForSite(site: String, text: String) {
+        val s = site.trim().lowercase()
+        if (s.isEmpty()) return
+        sp.edit().putString(K_PRONUNCIATION_SITE_PREFIX + s, text).apply()
+    }
+
     /** Sleep timer default: 0=off, 15/30/45/60 minutes, -1=end of chapter. */
     var sleepTimerMinutes: Int
         get() = sp.getInt(K_SLEEP_TIMER, 0).let {
@@ -380,6 +398,7 @@ class Prefs(ctx: Context) {
         private const val K_TTS_SENTENCE_GAP_MS = "tts_sentence_gap_ms"
         private const val K_TTS_PITCH = "tts_pitch"
         private const val K_PRONUNCIATION_RULES = "pronunciation_rules"
+        private const val K_PRONUNCIATION_SITE_PREFIX = "pron_rules_site_"
         private const val K_SLEEP_TIMER = "sleep_timer_minutes"
         private const val K_MODEL_CATALOG_AUTO = "model_catalog_auto"
         private const val K_LAST_URL = "last_url"
