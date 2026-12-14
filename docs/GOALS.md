@@ -13,6 +13,8 @@ PDF and image-based manga, with no account, no server and no cloud dependency.
 - **1.7.0** — deep ad-blocker upgrade: accurate request typing, advanced network modifiers,
   `removeparam`, expanded scriptlets/procedural CSS, blocked-request log, element picker and
   custom-filter editor.
+- **1.8.0** — manga folder-tree import with nested natural order, junk filtering, bounded
+  scanning and persistable SAF access.
 
 All releases are tagged and published with APK, AAB and checksums.
 
