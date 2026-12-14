@@ -325,6 +325,10 @@ class SystemTtsEngine(private val ctx: Context, private val prefs: Prefs) : TtsE
                     main.post { task.onDone(false) }
                     continue
                 }
+                // Pause-between-sentences: queued after this sentence's speech and before its
+                // boundary frame, so the reader advances only once the pause has been heard.
+                val gap = AudioDsp.gapSamples(SAMPLE_RATE, prefs.ttsSentenceGapMs)
+                if (gap.isNotEmpty()) novelSpeakPlayer().write(gap)
                 novelSpeakPlayer().startIfBuffered()
                 val end = novelSpeakPlayer().writtenFrames
                 if (end <= 0) {
