@@ -14,6 +14,12 @@ NekoSpeak 1.5.0, Moon+ Reader 4.5.4 free, Legado metadata), a **repo ground-trut
 a **merged feature matrix** of 38 products, and **240 sampled 1-star reviews** for six paid apps.
 All sources and per-claim evidence live in the stream documents linked below; every number here is traceable to one.
 
+> **December 2026 refresh:** most P0/P1 gaps named below have since shipped (NovelSpeak 1.8.0). The
+> current big-feature gaps — series-first library + update checks, multilingual neural voices,
+> story memory/recap, Android Auto, sync/backup, and the new direct competitors TapListen,
+> StoryCodex and Éist — are in [big-feature-gaps-2026-12.md](big-feature-gaps-2026-12.md). Treat
+> this October synthesis as the historical record where the refresh contradicts it.
+
 ---
 
 ## TL;DR — ten findings that should drive the roadmap
@@ -80,6 +86,7 @@ All sources and per-claim evidence live in the stream documents linked below; ev
 |---|---|
 | **README.md** (this file) | Executive synthesis, market map, strategy, risks, evidence ledger |
 | **feature-matrix.md** | 38-product matrix (paid/free/novel/ours) + capability prevalence + CSV twin |
+| **big-feature-gaps-2026-12.md** | December 2026 refresh: new direct competitors (TapListen, StoryCodex, Éist, Readest) and the ranked big features that can surpass NovelSpeak 1.8.0 |
 | **enhancement-roadmap.md** | Prioritised build plan (P0/P1/P2) with code anchors, size, risk, acceptance |
 | **paid-competitors.md** | 10 paid apps: pricing, capability matrices, 240-review pain synthesis, deep dives |
 | **free-competitors.md** | 15 free/OSS/browser-native products, free baseline, licence map |
