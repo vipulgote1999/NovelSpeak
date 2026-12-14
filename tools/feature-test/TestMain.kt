@@ -66,6 +66,30 @@ fun main() {
     }
     eq("parse caps at MAX_RULES", PronunciationRules.parse(many).size, PronunciationRules.MAX_RULES)
 
+    // Per-site merge: site rules extend the global table and win on the same source.
+    val globalRules = PronunciationRules.parse("Shen Wei=Shen Way\ncat=dog")
+    val siteRules = PronunciationRules.parse("CAT=site-cat\nPlease support us on=\nShen Wei=SHEN")
+    val merged = PronunciationRules.merge(globalRules, siteRules)
+    eq("merge no site = global", PronunciationRules.merge(globalRules, emptyList()), globalRules)
+    eq(
+        "merge site wins same source (case-insensitive)",
+        merged.first { it.from.equals("cat", ignoreCase = true) }.to, "site-cat"
+    )
+    eq(
+        "merge appends site-only rules",
+        merged.map { it.from.lowercase() }.containsAll(listOf("please support us on", "shen wei")), true
+    )
+    eq(
+        "merge site override replaces global value",
+        merged.first { it.from.equals("shen wei", ignoreCase = true) }.to, "SHEN"
+    )
+    eq(
+        "merged rules delete a site banner phrase",
+        PronunciationRules.apply("Chapter 9. Please support us on our page. Go.", merged),
+        "Chapter 9.  our page. Go."
+    )
+    eq("merge caps at MAX_RULES", PronunciationRules.merge(globalRules, PronunciationRules.parse(many)).size, PronunciationRules.MAX_RULES)
+
     val longFirst = PronunciationRules.apply(
         "New York and York",
         PronunciationRules.parse("New York=NYC\nYork=Y")
