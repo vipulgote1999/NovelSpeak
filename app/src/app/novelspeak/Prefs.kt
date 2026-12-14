@@ -363,6 +363,40 @@ class Prefs(ctx: Context) {
         return out
     }
 
+    /**
+     * Applies decoded backup entries with their true stored types (see
+     * [BackupCodec.keyKind]) in one batched write. DENY/SKIP/unknown keys and values that
+     * fail to parse for their kind are counted skipped and never written, so a crafted
+     * backup cannot plant arbitrary preferences or mistype a known key.
+     *
+     * @return (applied, skipped) counts.
+     */
+    fun restoreBackupEntries(entries: Map<String, String>): Pair<Int, Int> {
+        var applied = 0
+        var skipped = 0
+        val edit = sp.edit()
+        for ((key, value) in entries) {
+            val ok = when (BackupCodec.keyKind(key)) {
+                BackupCodec.KeyKind.INT -> value.toIntOrNull()?.let { edit.putInt(key, it); true } ?: false
+                BackupCodec.KeyKind.FLOAT -> value.toFloatOrNull()?.let { edit.putFloat(key, it); true } ?: false
+                BackupCodec.KeyKind.BOOLEAN -> when (value) {
+                    "true" -> { edit.putBoolean(key, true); true }
+                    "false" -> { edit.putBoolean(key, false); true }
+                    else -> false
+                }
+                BackupCodec.KeyKind.STRING_SET -> {
+                    edit.putStringSet(key, value.split('\n').filter { it.isNotEmpty() }.toSet())
+                    true
+                }
+                BackupCodec.KeyKind.STRING -> { edit.putString(key, value); true }
+                BackupCodec.KeyKind.DENY, BackupCodec.KeyKind.SKIP -> false
+            }
+            if (ok) applied++ else skipped++
+        }
+        edit.apply()
+        return applied to skipped
+    }
+
     /** Last opened URL, used for continue-reading before the library store is populated. */
     var lastUrl: String?
         get() = sp.getString(K_LAST_URL, null)
