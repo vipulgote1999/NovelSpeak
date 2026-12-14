@@ -104,18 +104,17 @@ Tuning values are not guesses: they were reverse-engineered from two shipped app
 NekoSpeak) and are listed with their provenance in [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 The reverse-engineering notes are in [docs/re-natural-ai-voices.md](docs/re-natural-ai-voices.md).
 
-## What's new in 1.7.0
+## What's new in 1.8.0
 
-This release deepens the WebView ad blocker:
+This release adds folder-tree import to the manga reader:
 
-- **Accurate request typing** from `Sec-Fetch-Dest`, hosts-file rules, `$denyallow`, `$to`/`$from`,
-  entity domains, `$genericblock`, `$specifichide`, `$redirect-rule`, `$empty` and `$mp4`.
-- **Tracking-parameter removal** for navigations and address-bar loads, with exact, regex and
-  inverted `$removeparam` rules and exceptions.
-- **Deeper scriptlets and procedural CSS**, plus `#@#` cosmetic/scriptlet exception handling.
-- **Blocked-request log, element picker and custom-filter editor** behind the site shield.
-- **Manga and local archives** from 1.5.0/1.6.0 remain: provider resolvers, OCR read-along,
-  continuous feed and CBZ/ZIP import.
+- **Folder import** from the manga reader’s **Open** action, with nested natural path order,
+  junk filtering and a bounded 500-page / 5,000-entry walk. Pages use the same OCR, read-along,
+  TTS and page-turn pipeline as browser and CBZ/ZIP chapters.
+- **Ad-blocker depth** from 1.7.0: `Sec-Fetch-Dest` typing, advanced modifiers, `removeparam`,
+  expanded scriptlets/procedural CSS, blocked-request log, element picker and custom filters.
+- **Manga and local archives** from 1.5/1.6 remain: provider resolvers, continuous feed and
+  CBZ/ZIP import.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -123,8 +122,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 
 Download the latest APK from [GitHub Releases](https://github.com/vipulgote1999/NovelSpeak/releases/latest):
 
-- `NovelSpeak-1.7.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
-- `NovelSpeak-1.7.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
+- `NovelSpeak-1.8.0-release-arm64-v8a.apk` — Android 7.0 (API 24)+, arm64-v8a.
+- `NovelSpeak-1.8.0-release-arm64-v8a.apk.sha256` — verify with `sha256sum -c`.
 
 The release APK is signed with the dedicated release key. If you previously installed a
 debug-signed build, uninstall it first; that erases its settings and downloaded models.
@@ -353,7 +352,7 @@ ABI=arm64-v8a tools/build-dev-variant.sh
 # output: build/NovelSpeak-dev-arm64-v8a.apk
 ```
 
-It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.7.0-dev`, the
+It builds package `app.novelspeak.dev` with label **NovelSpeak Dev**, version `1.8.0-dev`, the
 debug key, and its own data, notification channels and diagnostics provider authority. Android
 treats it as a separate app, so the release app's library, settings and models are untouched.
 The dev app downloads its own models on first use.
