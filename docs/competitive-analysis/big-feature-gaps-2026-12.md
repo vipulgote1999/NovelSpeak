@@ -85,6 +85,37 @@ constraints (framework-only, no Gradle; see [enhancement-roadmap.md](enhancement
 | B11 | **Immersion pairings**: ebook↔audiobook narration sync, bilingual parallel read, one-word RSVP speed-read view, click-to-read anywhere + translate menu, repeat-sentence ×5 / inter-sentence pauses, alternating dual narrators | Readest (pair, parallel read), TapListen (bilingual), Éist (Read along), NaturalReader (click menu, multi-reader, repeat) | Word highlight + manga translation exist; no pairing, no RSVP view, no click-menu, no repeat/pauses controls | **Low-medium** individually; bilingual matters for translated serials (pairs with B2) | S–M each |
 | B12 | **Distribution & catalog**: Play Store presence, iOS app, built-in free catalog (70K classics), recommendations/explore | Éist/StoryCodex/TapListen (both stores), ElevenReader (200K audiobooks) | GitHub APK; Play packet/AAB ready since 1.4.0 but **not yet published**; shortcuts only, no catalog | **Medium** — store presence is table stakes for discovery; catalogs are not our fight | M (publish) / L (iOS) |
 
+### 3.1 Offline, latency and device-performance gate (applies to every feature above)
+
+NovelSpeak's rule for all new work — the proper offline (on-device) processing approach — is:
+**a feature ships only if (1) it works fully offline after a one-time, consent-gated download,
+(2) it adds no latency to the streaming playback pipeline, and (3) its CPU/RAM/storage/battery
+cost is bounded with a low-end fallback.** Grounding in measured 1.8.0 behaviour
+([benchmarks 2026-11-03](../benchmarks/2026-11-03-tts-benchmark.md)): generation runs ~12 s of
+audio ahead with an 8 s / 4-sentence preroll hiding cold loads; exactly one neural model is
+resident at a time (RSS 336–573 MB measured); synthesis threads default to 4 coerced to core
+count (8 threads measured hotter *and* slower on the reference phone); every engine falls back
+to system TTS / narrator voice. New background work (none exists today — no JobScheduler/
+WorkManager usage) must use framework JobScheduler, unmetered-network + idle constraints,
+single-flight execution, caps and backoff. Bulk *audio* pre-rendering is rejected outright
+(~173 MB/hour WAV, sustained CPU/battery): offline means downloading **text** chapters and
+synthesizing at play time, as today.
+
+| Feature | Offline? | Latency / performance verdict |
+|---|---|---|
+| B1 Series shelf + update checks | Playback yes (cached text); checks are opt-in network, Wi-Fi/idle-gated, last-page-only probes, exponential backoff, ≤8 chapters/batch default with the manga-style pruned cache | Zero playback latency (append at chapter boundary on existing prefetch path); storage-capped. **Ship with constraints.** |
+| B2 Multilingual voices + auto language | Yes — one-time 100–140 MB model download behind existing size-consent + SHA-256/signed catalog | Script detection is a per-segment character-class count (negligible); one resident model, ≥3 GB RAM gate, per-series language override for Latin-script ambiguity. **Ship** (Kokoro multi-lang first). |
+| B3 Story memory / recap | Extractive version yes — pure Kotlin over already-extracted blocks (≤250k chars/chapter cap exists), top-N names/events, runs once at chapter load off the engine threads | Cost linear in chapter size, no model download. Cloud-LLM recap/chat **rejected/deferred** (GBs, latency, battery, privacy). **Ship extractive v1.** |
+| B4 Voice scale / design / cloning / 4× | Exposing bundled voices: free. Clone record/import: yes, reuses existing WavReader cleanup chain, one-time. Describe-a-voice by text prompt: **no** — replaced by offline preset picker (accent/gender → sid/style, pitch/speed params, zero inference) | 4× only after per-engine benchmark + listening test via `tools/tts-benchmark` (cap stays 3.0× until measured). Emotion only from styles already in the Supertonic bundle. **Ship in parts.** |
+| B5 AI podcast | Cloud-LLM version **rejected** (breaks offline/no-account). Only possible offline form: cast-based two-voice template over B3 extractive segments, computed pre-play, bounded | **Defer** until B3 exists; never a server dependency. |
+| B6 Android Auto | Yes — MediaBrowserService over the existing queue/MediaSession, same on-device synthesis | No added synthesis, no latency. **Ship.** |
+| B7 Ingestion breadth | RSS/OPDS: yes after fetch — bounded XML parsing reusing EPUB XXE-hardened patterns, cached. Cloud drives via system SAF picker (as folder import today), no vendor SDKs; streaming-drive APIs rejected. Camera/scan-PDF OCR: ML Kit on-device already ships for manga, page-by-page streaming with the 500-page budget. DOCX feasible (zip+XML); MOBI/AZW3/DJVU parser cost/risk **deferred** | All import-path work is off-playback-thread, capped, cancellable. **Ship per-source.** |
+| B8 Sync / backup | Account/cloud sync **rejected**. Offline-first: single versioned local export file (KBs, no network); optional WebDAV to the user's own server later, Wi-Fi-only, opt-in | No playback cost either way. **Ship export; sync defer-optional.** |
+| B9 Extensions / desktop / iOS | Each platform would run its own on-device engines; no server needed in principle | Separate codebases; zero effect on Android latency/perf. **Defer** (distribution). |
+| B10 Learning layer | Extractive flashcards/Q&A from stored bookmarks: yes, pure Kotlin, trivial cost. LLM chat/ReadAI-style: **deferred** | **Ship cheap version later**; low priority for fiction. |
+| B11 Immersion pairings | Bilingual: ML Kit on-device translation (already used for manga), per-block at extraction on background thread, per-language-pair model download-gated. RSVP/click-to-read/repeat/pauses: UI/player settings, zero inference | **Ship incrementally**; translation never blocks sentence generation. |
+| B12 Store / catalog | Play publish: zero device cost. Built-in classics pack: optional Wi-Fi-consented download like models, capped. Server recommendations/explore: **rejected** | **Publish; catalog pack optional.** |
+
 ## 4. What does **not** threaten the moat (keep refusing these)
 
 - **Meters, hour packs, credit balances, per-chapter coins** — the dominant 1-star complaint theme
@@ -99,13 +130,20 @@ constraints (framework-only, no Gradle; see [enhancement-roadmap.md](enhancement
   ship record/import-your-own-voice only, labelled as cloned.
 - **One-page-at-a-time camera OCR marketed as book scanning** — Speechify's most-attacked promise;
   if B7 camera scan ships, it must do multi-page batches honestly.
+- **Anything that needs a server, an account, or a cloud LLM to work at all** — AI podcast/chat/
+  recap generation, describe-a-voice design, account sync: offline-gate failures (§3.1), however
+  popular they are in rival launch posts. Offline approximations only.
 
 ## 5. Recommended build order (next big slices)
 
+Every item below must pass the §3.1 offline/latency/performance gate before work starts; the
+gate note is part of each item's definition of done.
+
 1. **B1 Series shelf + update checks** (manga shelf first — already GOALS #1 — then web novels):
    group library entries into series, store last-known chapter, background check + "3 new chapters"
-   notification, bulk "download next N chapters offline" on Wi-Fi. This is the retention loop every
-   direct competitor now has.
+   notification, bulk "download next N chapters offline" on Wi-Fi. Gate: framework JobScheduler
+   (unmetered + idle), single-flight, capped batch/storage, text-only downloads (never bulk audio
+   pre-render). This is the retention loop every direct competitor now has.
 2. **B2 Kokoro multi-lang (+zh, +92 voices) and Supertonic multilingual set** with script-based
    auto language routing — already scoped in [voice-research.md](../voice-research.md); smallest
    effort per unit of catalogue unlocked. Official sherpa-onnx TTS docs list Kitten/Pocket/
