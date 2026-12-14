@@ -258,6 +258,7 @@ class SettingsActivity : Activity() {
             prefs.ttsVolumeBoost = 1.0f
             prefs.ttsSkipSilence = false
             prefs.ttsPitch = 1.0f
+            prefs.ttsSentenceGapMs = 0
             prefs.sleepTimerMinutes = 0
             prefs.modelCatalogAuto = true
             status.text = "Defaults restored"
@@ -475,6 +476,13 @@ class SettingsActivity : Activity() {
             format = { v -> if (v == 100) "100%" else "$v%" }
         ) { v ->
             prefs.ttsPitch = v / 100f
+        }
+        sliderRow(
+            playbackCard, "Pause between sentences", 0, 20,
+            (prefs.ttsSentenceGapMs / 100).coerceIn(0, 20),
+            format = { v -> if (v == 0) "Off" else "${v * 100} ms" }
+        ) { v ->
+            prefs.ttsSentenceGapMs = v * 100
         }
         playbackCard.addView(note(
             "Digital gain up to +9.5 dB, and pitch up/down 20% without changing speed where " +
@@ -1048,6 +1056,7 @@ class SettingsActivity : Activity() {
         prefs.ttsVolumeBoost = 1.0f
         prefs.ttsSkipSilence = false
         prefs.ttsPitch = 1.0f
+        prefs.ttsSentenceGapMs = 0
         prefs.sleepTimerMinutes = 0
         prefs.modelCatalogAuto = true
         status.text = "Defaults restored"
