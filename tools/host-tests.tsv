@@ -31,3 +31,4 @@ url-tools-test	url,adblock,web	app/src/app/novelspeak/adblock/UrlTools.kt app/sr
 manga-text-test	manga,tts,extraction	app/src/app/novelspeak/SentenceSplitter.kt app/src/app/novelspeak/manga/MangaTextLayout.kt
 manga-provider-test	manga,extraction	app/src/app/novelspeak/manga/MangaProvider.kt app/src/app/novelspeak/manga/MangaHtmlParser.kt
 manga-archive-test	manga,import	app/src/app/novelspeak/manga/MangaArchive.kt app/src/app/novelspeak/manga/MangaArchiveExtractor.kt
+manga-folder-test	manga,import	app/src/app/novelspeak/manga/MangaFolder.kt app/src/app/novelspeak/manga/MangaArchive.kt
