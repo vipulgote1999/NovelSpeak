@@ -2294,6 +2294,70 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
         }
     }
 
+    /**
+     * Publishes the pronunciation table for the page being loaded: global rules merged with
+     * this site's own skip phrases (site wins). A null/blank/host-less URL (imported books,
+     * shared text) publishes the global table only, so site rules never leak across contexts.
+     */
+    private fun applyPronunciationRulesFor(url: String?) {
+        val p = NovelSpeakApp.instance.prefs
+        val host = url?.let { UrlTools.host(it) } ?: ""
+        val site = if (host.isEmpty()) "" else
+            app.novelspeak.adblock.PublicSuffixList.registrableDomain(host).ifEmpty { host }
+        val global = PronunciationRules.parse(p.pronunciationRules)
+        val merged = if (site.isEmpty()) global else PronunciationRules.merge(
+            global, PronunciationRules.parse(p.pronunciationRulesForSite(site))
+        )
+        TtsOverrides.set(PronunciationRules.toPairs(merged))
+    }
+
+    /** Compact editor for one site's skip phrases; mirrors the Settings pronunciation editor. */
+    private fun showSiteRulesEditor(site: String) {
+        val p = NovelSpeakApp.instance.prefs
+        val input = EditText(this).apply {
+            setText(p.pronunciationRulesForSite(site))
+            hint = "Please support us on="
+            textSize = 14f
+            typeface = Typeface.MONOSPACE
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 8
+            contentDescription = "Skip phrases for $site"
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        wrap.addView(TextView(this).apply {
+            text = "One rule per line, from=to, for $site only. An empty replacement " +
+                "skips the phrase (for example a banner repeated every chapter)."
+            textSize = 12f
+            setTextColor(Palette.MUTED)
+        })
+        wrap.addView(input, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        AlertDialog.Builder(this)
+            .setTitle("Skip phrases · $site")
+            .setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val text = input.text.toString()
+                val problem = PronunciationRules.validate(text)
+                p.setPronunciationRulesForSite(site, text)
+                applyPronunciationRulesFor(web.url)
+                Toast.makeText(
+                    this,
+                    if (problem != null) "Saved (check rules: $problem)"
+                    else "Site skip phrases saved",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .show()
+    }
+
     private fun showSiteDialog() {
         val url = web.url ?: lastDisplayedUrl
         val host = UrlTools.host(url) ?: run {
@@ -2394,6 +2458,14 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             }
         )
         panel.addView(siteActions)
+        panel.addView(
+            textButton("Skip phrases for this site", primary = false, widthDp = 0, heightDp = Design.DENSE_TOUCH_DP) {
+                showSiteRulesEditor(site)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(2), dp(6), 0) }
+        )
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3141,6 +3213,7 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
                         pageFailureMessage = null
                         val chapterTitle = title.ifEmpty { web.title ?: "" }
                         mangaReadingActive = false
+                        applyPronunciationRulesFor(web.url)
                         if (append && !wantsRestart && reader.hasContent()) {
                             autoAppendStart = reader.state().total
                             storyBlocks = storyBlocks + blocks
@@ -3641,6 +3714,7 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
         } else {
             blocks
         }
+        applyPronunciationRulesFor(null)
         reader.setContent(book.title, queue)
         val start = book.position.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
         if (start > 0) reader.seek(start)
@@ -3949,6 +4023,7 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
         } else {
             blocks
         }
+        applyPronunciationRulesFor(null)
         reader.setContent("Shared text", queue)
         hideWallBanner()
         statusView.text = "Shared text · " + UiText.sentenceCount(blocks.size)
