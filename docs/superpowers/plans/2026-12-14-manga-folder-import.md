@@ -4,7 +4,7 @@
 
 **Goal:** Pick a folder tree from the manga reader, scan its image files recursively in natural order, and open them through the existing OCR/TTS pipeline.
 
-**Status:** Implemented and verified on the API 35 emulator with a shuffled nested folder (4 pages, page 1 OCR, playback started). Pending release.
+**Status:** Completed and shipped in NovelSpeak 1.8.0 (versionCode 24). Verified on the API 35 emulator with a shuffled nested folder (4 pages, page 1 OCR, playback started).
 
 **Architecture:** Add an Android-free `MangaFolder` policy for image filtering, natural path order and folder titles. `MangaReaderActivity` gets a third Open choice (`Folder`), uses `ACTION_OPEN_DOCUMENT_TREE`, walks the tree with `DocumentsContract` child queries on a worker thread, and feeds `content://` page URIs into `setPages`.
 
