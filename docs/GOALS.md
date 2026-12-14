@@ -22,11 +22,17 @@ All releases are tagged and published with APK, AAB and checksums.
 
 1. **Manga library shelf** — keep imported chapters, covers and resume position. Folder-tree
    import shipped in 1.8.0; the shelf is the remaining piece.
-2. **Panel-aware reading order** — stop ordering unrelated panels in the same row as one
+2. **Series shelf + new-chapter checks** — follow web novels (and manga, once the shelf lands)
+   as series: grouped library entries, last-known chapter, background update checks with a
+   "new chapters" notice, and bulk offline download of the next chapters. This is the top
+   surpass risk from the December 2026 competitor refresh
+   ([big-feature-gaps-2026-12.md](competitive-analysis/big-feature-gaps-2026-12.md), B1);
+   TapListen, StoryCodex, LNReader and Mihon all ship versions of it.
+3. **Panel-aware reading order** — stop ordering unrelated panels in the same row as one
    sentence; keep the current block fallback.
-3. **Reading quality** — ultra-short lines and emotional range remain the open TTS quality
+4. **Reading quality** — ultra-short lines and emotional range remain the open TTS quality
    work called out in the README.
-4. **Release and device-test automation** — one command for bump, build, verify, checksum,
+5. **Release and device-test automation** — one command for bump, build, verify, checksum,
    tag and publish; reliable physical-device Maestro runs (the vivo driver currently hangs on
    `inputText`/some hierarchy calls).
 
