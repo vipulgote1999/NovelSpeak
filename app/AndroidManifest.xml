@@ -126,6 +126,15 @@
             </intent-filter>
         </service>
 
+        <!-- Android Auto media browsing; publishes PlaybackService's session. -->
+        <service
+            android:name=".AutoBrowserService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".MediaButtonReceiver"
             android:exported="true"
