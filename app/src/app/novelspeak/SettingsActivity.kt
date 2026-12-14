@@ -618,7 +618,9 @@ class SettingsActivity : Activity() {
         pronunciationCard.addView(note(
             "Fix names and acronyms the voices mispronounce. One replacement per line as " +
                 "from=to; matching is case-insensitive and literal, and an empty replacement " +
-                "deletes the word. Up to " + PronunciationRules.MAX_RULES + " rules."
+                "deletes the phrase — use that to skip recurring banners or author notes the " +
+                "extractor keeps reading, such as a translator notice repeated every chapter. " +
+                "Up to " + PronunciationRules.MAX_RULES + " rules."
         ))
         if (rules.isEmpty()) {
             pronunciationCard.addView(note("No rules yet."))
@@ -1969,7 +1971,7 @@ class SettingsActivity : Activity() {
         }
         wrap.addView(TextView(this).apply {
             text = "One rule per line, from=to. Matching is case-insensitive and literal; " +
-                "an empty replacement deletes the word."
+                "an empty replacement deletes the phrase (skip banners/notes repeated every chapter)."
             textSize = 12f
             setTextColor(Palette.MUTED)
         })
