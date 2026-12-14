@@ -261,7 +261,7 @@ object BackupCodec {
         "engine", "model", "zipvoice_transcript", "system_voice", "system_voice_label",
         "manga_ocr_lang", "manga_target_lang", "manga_reading_direction",
         "reader_font_family", "reader_theme", "recent_urls", "pronunciation_rules",
-        "last_url", "library_v1", "cast_v1", "manga_shelf_v1"
+        "last_url", "feed_last_url", "library_v1", "cast_v1", "manga_shelf_v1"
     )
 
     private val DENY_KEYS = setOf("pocket_voice", "tuning_v2", "tuning_v3", "tuning_v4")
