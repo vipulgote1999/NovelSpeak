@@ -33,3 +33,4 @@ manga-provider-test	manga,extraction	app/src/app/novelspeak/manga/MangaProvider.
 manga-archive-test	manga,import	app/src/app/novelspeak/manga/MangaArchive.kt app/src/app/novelspeak/manga/MangaArchiveExtractor.kt
 manga-folder-test	manga,import	app/src/app/novelspeak/manga/MangaFolder.kt app/src/app/novelspeak/manga/MangaArchive.kt
 backup-test	backup	app/src/app/novelspeak/BackupCodec.kt
+manga-shelf-test	manga,library	app/src/app/novelspeak/library/LibraryStore.kt app/src/app/novelspeak/library/LibraryFile.kt app/src/app/novelspeak/library/MangaShelfStore.kt
