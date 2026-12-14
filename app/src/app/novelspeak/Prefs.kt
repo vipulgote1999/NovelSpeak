@@ -142,6 +142,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(K_MANGA_TRANSLATE, false)
         set(v) = sp.edit().putBoolean(K_MANGA_TRANSLATE, v).apply()
 
+    /** Speak an extractive "Previously on …" recap before the next chapter (auto mode). */
+    var recapBeforeNextChapter: Boolean
+        get() = sp.getBoolean(K_RECAP_BEFORE_NEXT, false)
+        set(v) = sp.edit().putBoolean(K_RECAP_BEFORE_NEXT, v).apply()
+
     /** "auto" follows the OCR script; "ltr"/"rtl" override the bubble reading order. */
     var mangaReadingDirection: String
         get() = sp.getString(K_MANGA_DIRECTION, "auto") ?: "auto"
@@ -470,6 +475,7 @@ class Prefs(ctx: Context) {
         private const val K_MODEL_CATALOG_AUTO = "model_catalog_auto"
         private const val K_LAST_URL = "last_url"
         private const val K_FEED_LAST_URL = "feed_last_url"
+        private const val K_RECAP_BEFORE_NEXT = "recap_before_next_chapter"
 
         val FONT_FAMILIES = setOf("serif", "sans", "dyslexic")
         val READER_THEMES = setOf("dark", "sepia", "light")
