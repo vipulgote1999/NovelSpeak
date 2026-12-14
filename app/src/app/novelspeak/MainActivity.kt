@@ -239,6 +239,9 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
     private var lastImportedCursor = -1
     private var lastImportedAt = 0L
     private var pendingResumeIndex = -1
+
+    /** True when Android Auto asked to start playback as soon as extraction finishes. */
+    private var autoPlayAfterExtract = false
     private var sleepTimerEndsAt = 0L
     private var sleepTimerChapter = false
     private var lastPersistedCursor = -1
@@ -3346,6 +3349,10 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             reader.seek(idx)
             statusView.text = "Resumed at sentence " + (idx + 1) + " / " + total
         }
+        if (wall.isEmpty() && autoPlayAfterExtract && reader.hasContent()) {
+            autoPlayAfterExtract = false
+            reader.play()
+        }
         val p = NovelSpeakApp.instance.prefs
         if (wall.isEmpty() && reader.hasContent() && (p.autoMode || reader.state().playing)) {
             // Delay until the TTS engine has finished loading: a hidden WebView extracting a
@@ -3970,6 +3977,7 @@ class MainActivity : Activity(), Reader.Listener, AdBlocker.Listener {
             pendingResumeIndex = intent.getIntExtra(
                 LibraryActivity.EXTRA_RESUME_SENTENCE, -1
             )
+            autoPlayAfterExtract = intent.getBooleanExtra(LibraryActivity.EXTRA_AUTO_PLAY, false)
             web.loadUrl(data.toString())
             return
         }
