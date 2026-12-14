@@ -4,6 +4,11 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.net.Uri
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -75,6 +80,14 @@ class SettingsActivity : Activity() {
     private var systemVoicesLoading = false
     private var systemVoicesLoaded = false
     private val voiceRows = ArrayList<ChoiceRow>()
+
+    /** Voice-clone recording state; non-null only while a take is running. */
+    private var cloneRecorder: AudioRecord? = null
+    private var cloneRecordThread: Thread? = null
+    @Volatile private var cloneRecording = false
+    @Volatile private var cloneRecordRate = 24000
+    private var cloneBuffer = FloatArray(0)
+    private var cloneBufferCount = 0
 
     private val KEY_PAGE = "settings_page"
     private val KEY_STACK = "settings_stack"
@@ -383,6 +396,9 @@ class SettingsActivity : Activity() {
                         "Tap the preview button on a row to audition it. Reading pauses while " +
                             "a sample plays; your selection changes only when you tap the row."
                     ))
+                    if (activeModel.family == "pocket" || activeModel.family == "zipvoice") {
+                        addCloneCard(voiceCard, activeModel)
+                    }
                 }
             }
         }
@@ -1607,6 +1623,276 @@ class SettingsActivity : Activity() {
             .show()
     }
 
+    // ---- voice cloning (Pocket / ZipVoice reference clips) ----
+
+    private fun addCloneCard(card: LinearLayout, model: ModelManager.Model) {
+        val custom = prefs.pocketVoicePath
+        val customName = if (custom.isEmpty()) null else java.io.File(custom).name
+        card.addView(note(
+            "Clone a voice from your own clip: reference is " +
+                (customName?.let { "your clip ($it)" } ?: "the bundled sample voice") +
+                ". Only record or import a voice you have permission to clone; clips " +
+                "stay in this app's private storage. At least a few seconds of clear " +
+                "speech are needed; the clip is cleaned up on-device before use."
+        ))
+        val cloneActions = actionRow()
+        cloneActions.addView(pillButton(
+            "Import clip (.wav)", primary = true, contentDescription = "Import reference clip"
+        ) {
+            startCloneImport()
+        })
+        cloneActions.addView(pillButton(
+            if (cloneRecording) "Stop recording" else "Record clip (30s)",
+            primary = false, contentDescription = "Record reference clip"
+        ) {
+            toggleCloneRecording()
+        })
+        card.addView(cloneActions)
+        if (model.family == "zipvoice") {
+            card.addView(note(
+                "ZipVoice also needs the clip's verbatim transcript (what is actually said, " +
+                    "word for word). Without it, cloning cannot start."
+            ))
+            card.addView(pillButton(
+                "Edit transcript", primary = false, contentDescription = "Edit ZipVoice transcript"
+            ) {
+                showTranscriptEditor()
+            })
+        }
+        if (custom.isNotEmpty()) {
+            card.addView(pillButton(
+                "Clear custom clip", danger = true, contentDescription = "Clear custom clip"
+            ) {
+                prefs.pocketVoicePath = ""
+                NovelSpeakApp.instance.reader.invalidateEngine()
+                status.text = "Custom clip cleared — back to the bundled sample voice"
+                Toast.makeText(this, status.text, Toast.LENGTH_SHORT).show()
+                build()
+            })
+        }
+    }
+
+    private fun startCloneImport() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        try {
+            startActivityForResult(pick, REQ_CLONE_IMPORT)
+        } catch (t: Throwable) {
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_CLONE_IMPORT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread({
+            val dir = java.io.File(filesDir, "clones").apply { mkdirs() }
+            val dest = java.io.File(dir, "reference.wav")
+            val copied = copyClipBounded(uri, dest)
+            val inspection = if (copied) CloneClip.inspect(dest) else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!copied) {
+                    dest.delete()
+                    status.text = "Clip is larger than 10 MB — import a shorter WAV"
+                } else if (inspection != null && inspection.valid) {
+                    applyImportedClip(dest, "Imported")
+                } else {
+                    dest.delete()
+                    status.text = inspection?.reason ?: "Could not read that clip"
+                }
+                Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                build()
+            }
+        }, "ns-clone-import").start()
+    }
+
+    /** Streams at most [CloneClip.MAX_CLIP_BYTES] from [uri] into [dest]; false when over. */
+    private fun copyClipBounded(uri: Uri, dest: java.io.File): Boolean {
+        return try {
+            val input = contentResolver.openInputStream(uri) ?: return false
+            var total = 0L
+            var ok = true
+            input.use { ins ->
+                dest.outputStream().use { out ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val n = ins.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > CloneClip.MAX_CLIP_BYTES) {
+                            ok = false
+                            break
+                        }
+                        out.write(buffer, 0, n)
+                    }
+                }
+            }
+            ok
+        } catch (t: Throwable) {
+            DiagLog.exception(this, "clone import copy failed", t)
+            false
+        }
+    }
+
+    private fun applyImportedClip(file: java.io.File, sourceLabel: String) {
+        prefs.pocketVoicePath = file.absolutePath
+        NovelSpeakApp.instance.reader.invalidateEngine()
+        status.text = "$sourceLabel clip saved — it applies the next time the model prepares"
+    }
+
+    private fun showTranscriptEditor() {
+        val input = EditText(this).apply {
+            setText(prefs.zipVoiceTranscript)
+            hint = "Type exactly what the clip says…"
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 6
+            contentDescription = "ZipVoice transcript"
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        wrap.addView(TextView(this).apply {
+            text = "Verbatim transcript of your reference clip for ZipVoice. Words must " +
+                "match the audio; punctuation is fine to approximate."
+            textSize = 12f
+            setTextColor(Palette.MUTED)
+        })
+        wrap.addView(input, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        AlertDialog.Builder(this)
+            .setTitle("ZipVoice transcript")
+            .setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.zipVoiceTranscript = input.text.toString().trim()
+                status.text = "Transcript saved"
+                Toast.makeText(this, "Transcript saved", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun toggleCloneRecording() {
+        if (cloneRecording) {
+            finishCloneRecording(save = true)
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startCloneRecording()
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_CLONE_RECORD)
+        }
+    }
+
+    private fun startCloneRecording() {
+        var recorder: AudioRecord? = null
+        var rate = 0
+        for (candidate in intArrayOf(24000, 16000, 44100, 8000)) {
+            val min = AudioRecord.getMinBufferSize(
+                candidate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (min <= 0) continue
+            val attempt = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC, candidate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2
+                )
+            } catch (t: Throwable) {
+                null
+            }
+            if (attempt != null && attempt.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = attempt
+                rate = candidate
+                break
+            }
+            attempt?.release()
+        }
+        val mic = recorder
+        if (mic == null) {
+            status.text = "Recording is not supported on this device — import a clip instead"
+            Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+            return
+        }
+        cloneRecorder = mic
+        cloneRecordRate = rate
+        cloneBuffer = FloatArray(rate * 30)
+        cloneBufferCount = 0
+        cloneRecording = true
+        status.text = "Recording… tap Stop when done (max 30 seconds)"
+        build()
+        cloneRecordThread = Thread({
+            val chunk = ShortArray(4096)
+            try {
+                mic.startRecording()
+                while (cloneRecording) {
+                    val n = mic.read(chunk, 0, chunk.size)
+                    if (n > 0) {
+                        val room = cloneBuffer.size - cloneBufferCount
+                        val take = minOf(n, room)
+                        for (i in 0 until take) {
+                            cloneBuffer[cloneBufferCount + i] = chunk[i] / 32768f
+                        }
+                        cloneBufferCount += take
+                        if (room <= take) break
+                    }
+                }
+            } catch (t: Throwable) {
+                DiagLog.exception(this, "clone recording failed", t)
+            } finally {
+                try { mic.stop() } catch (ignored: Throwable) { }
+                mic.release()
+                cloneRecorder = null
+            }
+            val save = cloneRecordingSave
+            val samples = cloneBuffer.copyOf(cloneBufferCount)
+            val usedRate = cloneRecordRate
+            cloneRecording = false
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (save && samples.isNotEmpty()) {
+                    val dir = java.io.File(filesDir, "clones").apply { mkdirs() }
+                    val dest = java.io.File(dir, "recording.wav")
+                    dest.writeBytes(CloneClip.wavBytes(samples, usedRate))
+                    val inspection = CloneClip.inspect(dest)
+                    if (inspection.valid) {
+                        applyImportedClip(dest, "Recorded")
+                    } else {
+                        dest.delete()
+                        status.text = inspection.reason
+                    }
+                } else {
+                    status.text = "Recording discarded"
+                }
+                Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                build()
+            }
+        }, "ns-clone-record").apply { isDaemon = true; start() }
+    }
+
+    @Volatile private var cloneRecordingSave = true
+
+    private fun finishCloneRecording(save: Boolean) {
+        cloneRecordingSave = save
+        cloneRecording = false
+        status.text = if (save) "Saving clip…" else "Recording discarded"
+        build()
+    }
+
+    override fun onPause() {
+        if (cloneRecording) finishCloneRecording(save = false)
+        super.onPause()
+    }
+
     private fun applyVoice(id: String) {
         when {
             prefs.engine != Prefs.ENGINE_SHERPA -> {
@@ -2212,6 +2498,16 @@ class SettingsActivity : Activity() {
                 PlaybackService.refresh(this)
             }
             build()
+        } else if (requestCode == REQ_CLONE_RECORD) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                startCloneRecording()
+            } else {
+                status.text = "Microphone permission denied — import a clip instead"
+                Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                build()
+            }
         }
     }
 
@@ -2331,6 +2627,8 @@ class SettingsActivity : Activity() {
         const val EXTRA_PAGE = "settingsPage"
         const val PAGE_VOICES = "VOICES"
         const val PAGE_ENGINE = "ENGINE"
+        const val REQ_CLONE_IMPORT = 47
+        const val REQ_CLONE_RECORD = 48
     }
 }
 
