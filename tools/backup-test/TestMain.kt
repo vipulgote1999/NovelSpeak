@@ -98,6 +98,7 @@ fun main() {
     eq("kind pocket path denied", kind("pocket_voice"), BackupCodec.KeyKind.DENY)
     eq("kind tuning denied", kind("tuning_v3"), BackupCodec.KeyKind.DENY)
     eq("kind unknown skipped", kind("some_future_key"), BackupCodec.KeyKind.SKIP)
+    eq("kind feed url string", kind("feed_last_url"), BackupCodec.KeyKind.STRING)
 
     if (failures > 0) {
         println("$failures FAILURES")
