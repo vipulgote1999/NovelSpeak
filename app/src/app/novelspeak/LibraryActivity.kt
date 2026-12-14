@@ -1,6 +1,7 @@
 package app.novelspeak
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -33,6 +34,9 @@ import android.widget.ListView
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import app.novelspeak.library.Bookmark
 import app.novelspeak.library.BookmarkStore
 import app.novelspeak.library.ImportedBook
@@ -41,6 +45,7 @@ import app.novelspeak.library.LibraryEntry
 import app.novelspeak.library.LibraryGrid
 import app.novelspeak.library.LibraryStore
 import app.novelspeak.library.PrefsLibraryStorage
+import app.novelspeak.library.FeedParser
 import app.novelspeak.library.SeriesGrouping
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -263,6 +268,23 @@ class LibraryActivity : Activity() {
             isFocusable = true
             setOnClickListener { openImportPicker() }
         }
+        val feedAction = TextView(this).apply {
+            text = "Feed"
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setTextColor(Palette.ACCENT)
+            background = ripple(Palette.SURFACE_HIGH, 12)
+            setPadding(dp(14), 0, dp(14), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(Design.DENSE_TOUCH_DP)
+            ).apply { marginEnd = dp(6) }
+            contentDescription = "Browse an RSS or OPDS feed"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showFeedDialog() }
+        }
         clearAction = TextView(this).apply {
             text = "Clear"
             textSize = 12f
@@ -287,10 +309,12 @@ class LibraryActivity : Activity() {
                 setPadding(dp(16), 0, dp(16), dp(4))
             }
             actions.addView(importAction)
+            actions.addView(feedAction)
             actions.addView(clearAction)
             outer.addView(actions)
         } else {
             bar.addView(importAction)
+            bar.addView(feedAction)
             bar.addView(clearAction)
         }
         return outer
@@ -838,6 +862,147 @@ class LibraryActivity : Activity() {
      * Library owns the picker so cancelling returns here, not to the reader. Only a chosen file
      * is handed to MainActivity (its ACTION_VIEW path already imports content documents).
      */
+    // ---- RSS / OPDS feed browsing ----
+
+    private fun showFeedDialog() {
+        val input = EditText(this).apply {
+            setText(NovelSpeakApp.instance.prefs.lastFeedUrl)
+            hint = "https://example.com/feed.xml"
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            contentDescription = "Feed URL"
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("RSS / OPDS feed")
+            .setMessage("Paste a feed or catalog URL. Articles open in the reader; OPDS books download into your library.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Browse") { _, _ ->
+                var url = input.text.toString().trim()
+                if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                    url = "https://$url"
+                }
+                if (url.isEmpty()) return@setPositiveButton
+                NovelSpeakApp.instance.prefs.lastFeedUrl = url
+                loadFeed(url)
+            }
+            .show()
+    }
+
+    private fun loadFeed(url: String) {
+        Toast.makeText(this, "Loading feed…", Toast.LENGTH_SHORT).show()
+        Thread({
+            val bytes = fetchBytes(url, 1_100_000)
+            val items = bytes?.let { FeedParser.parse(String(it, Charsets.UTF_8), url) }.orEmpty()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (items.isEmpty()) {
+                    Toast.makeText(this, "No readable feed at that address", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val labels = items.map { item ->
+                    val badge = if (item.epubUrl != null) " · EPUB" else ""
+                    item.title + badge + if (item.author.isNotBlank()) "\n${item.author}" else ""
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Feed")
+                    .setItems(labels) { _, which -> openFeedItem(items[which]) }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }, "ns-feed-load").start()
+    }
+
+    private fun openFeedItem(item: FeedParser.FeedItem) {
+        val epub = item.epubUrl
+        if (epub != null) {
+            downloadOpdsBook(item, epub)
+            return
+        }
+        val host = runCatching { URL(item.link).host }.getOrNull().orEmpty()
+        openEntry(LibraryEntry(item.link, item.title, host, 0, 0, System.currentTimeMillis()))
+    }
+
+    private fun downloadOpdsBook(item: FeedParser.FeedItem, epubUrl: String) {
+        Toast.makeText(this, "Downloading ${item.title.take(40)}…", Toast.LENGTH_SHORT).show()
+        Thread({
+            val bytes = fetchBytes(epubUrl, 64 * 1024 * 1024)
+            val result = bytes?.let { EpubImporter.import(ByteArrayInputStream(it)) }
+            val book = result?.book
+            var savedSentences = 0
+            var saveError: String? = null
+            if (bytes == null) {
+                saveError = "Download failed or file too large (limit 64 MB)"
+            } else if (book == null) {
+                saveError = result?.error?.ifBlank { "EPUB import failed" } ?: "EPUB import failed"
+            } else {
+                val sentences = ArrayList<String>()
+                for (chapter in book.chapters) {
+                    for (s in SentenceSplitter.split(
+                        chapter.text, NovelSpeakApp.instance.prefs.maxSentenceChars
+                    )) {
+                        if (sentences.size >= 5000) break
+                        sentences.add(s)
+                    }
+                    if (sentences.size >= 5000) break
+                }
+                val saved = imports.save(
+                    book.title.ifBlank { item.title },
+                    book.author.ifBlank { item.author },
+                    "EPUB",
+                    sentences
+                )
+                savedSentences = sentences.size
+                if (saved == null) saveError = "Could not save the imported book"
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (saveError != null) {
+                    Toast.makeText(this, saveError, Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Saved to Library · " + UiText.sentenceCount(savedSentences),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    render()
+                }
+            }
+        }, "ns-feed-download").start()
+    }
+
+    /** Bounded foreground GET (http/https only); null on any failure or when over [capBytes]. */
+    private fun fetchBytes(urlText: String, capBytes: Int): ByteArray? {
+        return try {
+            val connection = (URL(urlText).openConnection() as? HttpURLConnection) ?: return null
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("User-Agent", "NovelSpeak/1.8 (Android feed reader)")
+            connection.setRequestProperty("Accept", "*/*")
+            val code = connection.responseCode
+            if (code !in 200..299) return null
+            val finalProtocol = connection.url.protocol
+            if (finalProtocol != "http" && finalProtocol != "https") return null
+            val out = java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > capBytes) return null
+                    out.write(buffer, 0, n)
+                }
+            }
+            out.toByteArray()
+        } catch (t: Throwable) {
+            DiagLog.exception(this, "feed fetch failed", t)
+            null
+        }
+    }
+
     private fun openImportPicker() {
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
