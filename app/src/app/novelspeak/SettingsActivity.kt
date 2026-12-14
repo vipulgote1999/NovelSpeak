@@ -274,6 +274,8 @@ class SettingsActivity : Activity() {
             prefs.ttsSentenceGapMs = 0
             prefs.ttsRepeatSentenceTimes = 0
             prefs.recapBeforeNextChapter = false
+            prefs.updateCheckEnabled = false
+            UpdateChecker.cancel(this)
             prefs.sleepTimerMinutes = 0
             prefs.modelCatalogAuto = true
             status.text = "Defaults restored"
@@ -469,6 +471,15 @@ class SettingsActivity : Activity() {
             "In auto mode, first speak a short extractive recap of the previous chapter",
             prefs.recapBeforeNextChapter
         ) { prefs.recapBeforeNextChapter = it }
+        toggleRow(
+            readingCard, "Check for new chapters",
+            "About twice a day on Wi-Fi, check your series for new chapters and notify you",
+            prefs.updateCheckEnabled
+        ) { on ->
+            prefs.updateCheckEnabled = on
+            if (on) UpdateChecker.schedule(this) else UpdateChecker.cancel(this)
+            status.text = if (on) "New-chapter checks on (Wi-Fi only)" else "New-chapter checks off"
+        }
         toggleRow(
             readingCard, "Reader mode",
             "Hide site chrome, ads and verification dialogs", prefs.readerMode
@@ -1115,6 +1126,8 @@ class SettingsActivity : Activity() {
         prefs.ttsSentenceGapMs = 0
         prefs.ttsRepeatSentenceTimes = 0
         prefs.recapBeforeNextChapter = false
+        prefs.updateCheckEnabled = false
+        UpdateChecker.cancel(this)
         prefs.sleepTimerMinutes = 0
         prefs.modelCatalogAuto = true
         status.text = "Defaults restored"
