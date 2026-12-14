@@ -196,6 +196,17 @@ fun main() {
         "first=$firstIn16 pad=${sr16 / 100}"
     )
 
+    // =====================================================================================
+    // Part 3: inter-sentence gap samples (pause-between-sentences setting)
+    // =====================================================================================
+    check("gap 0ms is empty", AudioDsp.gapSamples(sr, 0).isEmpty())
+    val gap250 = AudioDsp.gapSamples(sr, 250)
+    check("gap 250ms has 6000 samples at 24kHz", gap250.size == 6000, "size=${gap250.size}")
+    check("gap samples are all zero", gap250.all { it == 0f })
+    check("gap caps at 2000ms", AudioDsp.gapSamples(sr, 99999).size == 48000)
+    check("gap negative ms is empty", AudioDsp.gapSamples(sr, -5).isEmpty())
+    check("gap bad sample rate is empty", AudioDsp.gapSamples(0, 250).isEmpty())
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)
