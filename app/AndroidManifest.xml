@@ -126,6 +126,12 @@
             </intent-filter>
         </service>
 
+        <!-- Periodic new-chapter checks (opt-in; unmetered-network constrained). -->
+        <service
+            android:name=".UpdateCheckJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Android Auto media browsing; publishes PlaybackService's session. -->
         <service
             android:name=".AutoBrowserService"
