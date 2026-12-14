@@ -336,6 +336,26 @@ class Prefs(ctx: Context) {
         sp.edit().putStringSet(K_READER_OFF_SITES, current).apply()
     }
 
+    /**
+     * Flat string snapshot of every preference for backup export: strings as-is,
+     * numbers/booleans via `toString()`, string sets joined with `\n` (v1 export shape;
+     * restore is a later phase). No filtering — this is the user's own file, written only
+     * to their Downloads on explicit request.
+     */
+    fun snapshotEntries(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for ((key, value) in sp.all) {
+            when (value) {
+                null -> Unit
+                is String -> out[key] = value
+                is Set<*> -> out[key] = value.filterIsInstance<String>().joinToString("\n")
+                is Boolean, is Number -> out[key] = value.toString()
+                else -> Unit
+            }
+        }
+        return out
+    }
+
     /** Last opened URL, used for continue-reading before the library store is populated. */
     var lastUrl: String?
         get() = sp.getString(K_LAST_URL, null)
