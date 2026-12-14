@@ -41,6 +41,7 @@ import app.novelspeak.library.LibraryEntry
 import app.novelspeak.library.LibraryGrid
 import app.novelspeak.library.LibraryStore
 import app.novelspeak.library.PrefsLibraryStorage
+import app.novelspeak.library.SeriesGrouping
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -118,6 +119,7 @@ class LibraryActivity : Activity() {
     private enum class Filter(val label: String) {
         ALL("All"),
         CHAPTERS("Chapters"),
+        SERIES("Series"),
         IMPORTED("Imported"),
         FINISHED("Finished")
     }
@@ -435,18 +437,25 @@ class LibraryActivity : Activity() {
         val q = query.trim().lowercase()
         fun match(value: String): Boolean = q.isEmpty() || value.lowercase().contains(q)
 
-        val entries = rawEntries.filter { entry ->
+        val filteredEntries = rawEntries.filter { entry ->
             val allowed = when (filter) {
-                Filter.ALL, Filter.CHAPTERS -> true
+                Filter.ALL, Filter.CHAPTERS, Filter.SERIES -> true
                 Filter.IMPORTED -> false
                 Filter.FINISHED -> entry.finished
             }
             allowed && (match(entry.title) || match(entry.site) || match(entry.url))
         }
+        // Series shows one row per story: its most recently read chapter, which opens
+        // exactly where the user left that series.
+        val entries = if (filter == Filter.SERIES) {
+            SeriesGrouping.group(filteredEntries).map { it.latest }
+        } else {
+            filteredEntries
+        }
         val books = rawBooks.filter { book ->
             val allowed = when (filter) {
                 Filter.ALL, Filter.IMPORTED -> true
-                Filter.CHAPTERS -> false
+                Filter.CHAPTERS, Filter.SERIES -> false
                 Filter.FINISHED -> book.finished
             }
             allowed && (match(book.title) || match(book.author) || match(book.kind))
@@ -471,6 +480,8 @@ class LibraryActivity : Activity() {
             val importedEmpty = !noneAtAll && filter == Filter.IMPORTED && rawBooks.isEmpty()
             val finishedEmpty = !noneAtAll && filter == Filter.FINISHED &&
                 entries.isEmpty() && books.isEmpty()
+            val seriesEmpty = !noneAtAll && filter == Filter.SERIES &&
+                entries.isEmpty() && books.isEmpty()
             clearAction.visibility = if (noneAtAll) View.GONE else View.VISIBLE
             adapter.rows = listOf(
                 Row.Empty(
@@ -479,6 +490,7 @@ class LibraryActivity : Activity() {
                         q.isNotEmpty() -> "No results for “" + query.trim() + "”."
                         importedEmpty -> "No imported books yet."
                         finishedEmpty -> "Nothing finished yet. Chapters you complete appear here."
+                        seriesEmpty -> "No series yet. Chapters you open are grouped here by story."
                         else -> "No matches. Try a different search or filter."
                     },
                     libraryEmpty = noneAtAll,
