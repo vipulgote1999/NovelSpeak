@@ -7,6 +7,7 @@ import app.novelspeak.library.LibraryEntry
 import app.novelspeak.library.LibraryStorage
 import app.novelspeak.library.LibraryStore
 import app.novelspeak.library.ReadingStats
+import app.novelspeak.library.SeriesGrouping
 import java.util.Calendar
 import java.util.Locale
 
@@ -694,6 +695,68 @@ private fun testTimestamps() {
     )
 }
 
+private fun entry(url: String, title: String, site: String, updatedAt: Long, finished: Boolean = false) =
+    LibraryEntry(url, title, site, 0, 10, updatedAt, finished)
+
+private fun testSeriesGrouping() {
+    // chapterNumber: title markers first, then URL fallback.
+    check("chapterNumber plain", SeriesGrouping.chapterNumber(entry("https://x/a", "Chapter 12", "x", 1L)) == 12)
+    check("chapterNumber dotted", SeriesGrouping.chapterNumber(entry("https://x/a", "Ch. 7 - Foo", "x", 1L)) == 7)
+    check("chapterNumber mid-title", SeriesGrouping.chapterNumber(entry("https://x/a", "SERIES CHAPTER 3: Y", "x", 1L)) == 3)
+    check("chapterNumber none in prologue", SeriesGrouping.chapterNumber(entry("https://x/a", "Prologue", "x", 1L)) == null)
+    check(
+        "chapterNumber falls back to url",
+        SeriesGrouping.chapterNumber(entry("https://rr/fiction/1/s/12345/chapter/678/slug", "Awakening", "rr", 1L)) == 678
+    )
+
+    // baseTitle: text before the marker, separators trimmed.
+    check(
+        "baseTitle strips marker + subtitle",
+        SeriesGrouping.baseTitle("My Series - Chapter 12: Awake") == "My Series",
+        SeriesGrouping.baseTitle("My Series - Chapter 12: Awake")
+    )
+    check("baseTitle marker-leading keeps title", SeriesGrouping.baseTitle("Chapter 12: Awake") == "Chapter 12: Awake")
+
+    // urlSeriesKey: chapter ids normalise away; opaque paths give null.
+    val k1 = SeriesGrouping.urlSeriesKey("https://rr/fiction/1/s/chapter/10/awake?x=1")
+    val k2 = SeriesGrouping.urlSeriesKey("https://rr/fiction/1/s/chapter/11/battle#frag")
+    check("urlSeriesKey normalises chapter id", k1 != null && k1 == k2, "k1=$k1 k2=$k2")
+    check("urlSeriesKey trailing number", SeriesGrouping.urlSeriesKey("https://s/series/book/42") != null)
+    check("urlSeriesKey opaque is null", SeriesGrouping.urlSeriesKey("https://s/about/team") == null)
+
+    // Grouping by URL key: differing subtitles, one series.
+    val ch10 = entry("https://rr/fiction/1/s/chapter/10/awake", "Chapter 10: Awakening", "Royal Road", 300L)
+    val ch11 = entry("https://rr/fiction/1/s/chapter/11/battle", "Chapter 11: Battle", "Royal Road", 200L)
+    val other = entry("https://rr/fiction/2/t/chapter/10/start", "Chapter 10: Start", "Royal Road", 100L)
+    val groups = SeriesGrouping.group(listOf(ch11, other, ch10))
+    check("url grouping merges same series", groups.size == 2, groups.map { it.entries.size }.toString())
+    val series = groups.first { it.entries.contains(ch10) }
+    check("group entries ordered by chapter", series.entries == listOf(ch10, ch11), series.entries.map { it.title }.toString())
+    check("group latest is newest updatedAt", series.latest == ch10)
+    check("group maxChapter", series.maxChapter == 11)
+    check("group count", series.chapterCount == 2)
+
+    // Grouping by pre-marker title when URLs are opaque.
+    val t1 = entry("https://a/post/1", "My Series Chapter 1", "SiteA", 10L)
+    val t2 = entry("https://a/post/2", "My Series Chapter 2", "SiteA", 20L)
+    val tOther = entry("https://a/post/3", "Other Story Chapter 1", "SiteA", 30L)
+    val tg = SeriesGrouping.group(listOf(t2, tOther, t1))
+    check("title grouping merges", tg.size == 2, tg.map { it.baseTitle }.toString())
+    check("title group baseTitle", tg.first { it.entries.contains(t1) }.baseTitle == "My Series")
+
+    // Marker-leading bare titles on different paths do not merge across numbers.
+    val b5 = entry("https://a/x/5", "Chapter 5", "SiteA", 10L)
+    val b6 = entry("https://a/x/6", "Chapter 6", "SiteA", 20L)
+    check("bare chapter titles stay separate", SeriesGrouping.group(listOf(b5, b6)).size == 2)
+
+    // Store integration: seriesList groups the persisted entries.
+    val store = LibraryStore(InMemoryStorage())
+    store.recordProgress(ch10.url, ch10.title, ch10.site, 0, 10)
+    store.recordProgress(ch11.url, ch11.title, ch11.site, 0, 10)
+    val stored = store.seriesList()
+    check("store seriesList groups", stored.size == 1 && stored[0].chapterCount == 2, stored.map { it.baseTitle }.toString())
+}
+
 fun main() {
     println("NovelSpeak library/bookmarks/stats host tests")
     testPercent()
@@ -712,6 +775,7 @@ fun main() {
     testImportedProgress()
     testReadingTick()
     testTimestamps()
+    testSeriesGrouping()
 
     println()
     println("----------------------------------------------------------------")
