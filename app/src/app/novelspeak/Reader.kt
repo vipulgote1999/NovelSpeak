@@ -202,6 +202,9 @@ class Reader(private val app: NovelSpeakApp) {
     private val rendered = HashMap<Int, Boolean>()
     private val completed = HashSet<Int>()
 
+    /** Extra plays already completed for the current sentence (repeat-sentence setting). */
+    private var repeatsDone = 0
+
     // Word-level read-along: the engine boundary APIs are chunk-based, so progress inside a
     // sentence is estimated from elapsed time and the current speed. Sentence highlight is
     // authoritative; word highlight is an enhancement and can be turned off in Settings.
@@ -261,6 +264,7 @@ class Reader(private val app: NovelSpeakApp) {
         sentences = if (append) sentences + blocks else blocks
         cursor = 0
         submitted = -1
+        repeatsDone = 0
         status = if (sentences.isEmpty()) "No readable text found" else "Ready · " + UiText.sentenceCount(sentences.size)
         notifyState()
         notifyHighlight()
@@ -614,6 +618,7 @@ class Reader(private val app: NovelSpeakApp) {
         waitingForFocus = false
         cancelPreroll()
         cursor = index.coerceIn(0, sentences.size - 1)
+        repeatsDone = 0
         notifyHighlight()
         notifyState()
         if (wasPlaying) playRequested = true
@@ -624,15 +629,20 @@ class Reader(private val app: NovelSpeakApp) {
         if (!playing) return
         val e = engine ?: return
         try {
-            val minAhead = app.prefs.prefetch.coerceIn(0, 5)
-            // 1. Always keep the user's sentence lookahead.
+            val repeatOn = RepeatPolicy.enabled(app.prefs.ttsRepeatSentenceTimes)
+            val minAhead = RepeatPolicy.lookAheadLimit(
+                app.prefs.ttsRepeatSentenceTimes, app.prefs.prefetch.coerceIn(0, 5)
+            )
+            // 1. Always keep the user's sentence lookahead (none while repeating: replayed
+            //    audio would otherwise queue behind already-rendered next sentences).
             while (submitted < cursor + minAhead && submitted < sentences.size - 1) {
                 queueSentence(submitted + 1)
             }
             // 2. Then keep synthesizing ahead while the audio buffer is below the target,
             //    bounded by a hard cap so memory stays flat. pump() is re-run every 500 ms
             //    while playing, so the buffer refills without waiting for a sentence drain.
-            while (submitted < cursor + HARD_LOOKAHEAD &&
+            while (!repeatOn &&
+                submitted < cursor + HARD_LOOKAHEAD &&
                 submitted < sentences.size - 1 &&
                 e.bufferedSeconds() < TARGET_BUFFER_SECONDS
             ) {
@@ -707,6 +717,8 @@ class Reader(private val app: NovelSpeakApp) {
 
     private fun pumpPreroll() {
         if (!prerolling || playing) return
+        // Repeat on: preroll only the cursor sentence (see pump()).
+        if (RepeatPolicy.enabled(app.prefs.ttsRepeatSentenceTimes) && submitted >= cursor) return
         val e = engine ?: return
         val lastRendered = submitted < cursor || rendered.containsKey(submitted)
         if (PrerollPolicy.shouldQueueNext(
@@ -725,6 +737,7 @@ class Reader(private val app: NovelSpeakApp) {
 
     private fun prerollHasMore(): Boolean {
         if (!prerolling || playing) return false
+        if (RepeatPolicy.enabled(app.prefs.ttsRepeatSentenceTimes) && submitted >= cursor) return false
         val e = engine ?: return false
         return PrerollPolicy.shouldQueueNext(
             submitted = submitted,
@@ -887,6 +900,14 @@ class Reader(private val app: NovelSpeakApp) {
             while (completed.remove(cursor)) {
                 advanced = true
                 rendered.remove(cursor)
+                // Repeat-sentence: play this sentence again instead of advancing. The
+                // cursor stays put; submitted rewinds so pump()/preroll re-queues it.
+                if (RepeatPolicy.shouldRepeat(app.prefs.ttsRepeatSentenceTimes, repeatsDone)) {
+                    repeatsDone++
+                    submitted = cursor - 1
+                    break
+                }
+                repeatsDone = 0
                 if (cursor >= sentences.size - 1) {
                     finishQueue()
                     return@Runnable
