@@ -727,7 +727,17 @@ class SettingsActivity : Activity() {
         diagnosticsActions.addView(pillButton("Open privacy", contentDescription = "Open privacy") {
             openPrivacy()
         })
+        diagnosticsActions.addView(pillButton(
+            "Export backup", primary = false, contentDescription = "Export backup"
+        ) {
+            exportBackup()
+        })
         diagnosticsCard.addView(diagnosticsActions)
+        diagnosticsCard.addView(note(
+            "Export backup saves your library, reading positions and rules to Downloads as a " +
+                "JSON file (restore arrives in a later release). It never leaves the device " +
+                "unless you share the file yourself."
+        ))
         diagnosticsCard.addView(note(
             "No account, no analytics, no ads. The only network use is pages you open, neural " +
                 "model downloads and filter-list updates."
@@ -2142,6 +2152,50 @@ class SettingsActivity : Activity() {
         } catch (t: Throwable) {
             DiagLog.exception(this, "audio export failed", t)
             "Audio export failed"
+        }
+        status.text = message
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    /** Writes the versioned backup JSON to Downloads (API 29+), app-external dir below that. */
+    private fun exportBackup() {
+        val message = try {
+            val created = System.currentTimeMillis()
+            val body = BackupCodec.encode(1, created, prefs.snapshotEntries())
+            val name = "novelspeak-backup-" + (created / 1000) + ".json"
+            var saved: String? = null
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(
+                        android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS
+                    )
+                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                )
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(body.toByteArray(Charsets.UTF_8))
+                    }
+                    values.clear()
+                    values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                    saved = "Downloads/$name"
+                }
+            }
+            if (saved == null) {
+                val dir = getExternalFilesDir(null) ?: filesDir
+                java.io.File(dir, name).writeText(body, Charsets.UTF_8)
+                saved = "saved $name"
+            }
+            "Backup saved to $saved"
+        } catch (t: Throwable) {
+            DiagLog.exception(this, "backup export failed", t)
+            "Backup export failed"
         }
         status.text = message
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
