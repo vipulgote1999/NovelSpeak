@@ -99,6 +99,7 @@ fun main() {
     eq("kind tuning denied", kind("tuning_v3"), BackupCodec.KeyKind.DENY)
     eq("kind unknown skipped", kind("some_future_key"), BackupCodec.KeyKind.SKIP)
     eq("kind feed url string", kind("feed_last_url"), BackupCodec.KeyKind.STRING)
+    eq("kind recap bool", kind("recap_before_next_chapter"), BackupCodec.KeyKind.BOOLEAN)
 
     if (failures > 0) {
         println("$failures FAILURES")
