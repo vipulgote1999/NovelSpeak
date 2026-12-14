@@ -56,6 +56,49 @@ fun main() {
     check("cap drops latest sorted keys", !capped.contains("\"k39\""))
     check("cap output still closes", capped.endsWith("}}"))
 
+    // ---- decode: round-trip and rejections ----
+    val original = mapOf("b" to "two \"quoted\" \\ slash\nnewlinetab", "a" to "ünïcödé")
+    val encoded = BackupCodec.encode(1, 123456789L, original)
+    val decoded = BackupCodec.decode(encoded)
+    check("decode round-trips", decoded != null)
+    eq("decode version", decoded?.formatVersion, 1)
+    eq("decode createdAt", decoded?.createdAtEpochMs, 123456789L)
+    eq("decode entries", decoded?.entries, original)
+    check("decode tolerates whitespace", BackupCodec.decode("  \n$encoded  ") != null)
+    check("decode rejects wrong format", BackupCodec.decode(encoded.replace("novelspeak-backup", "other")) == null)
+    check("decode rejects future version", BackupCodec.decode(encoded.replace("\"version\":1", "\"version\":2")) == null)
+    check("decode rejects truncated", BackupCodec.decode(encoded.dropLast(10)) == null)
+    check("decode rejects trailing garbage", BackupCodec.decode("$encoded xyz") == null)
+    check(
+        "decode rejects non-string entry",
+        BackupCodec.decode("{\"format\":\"novelspeak-backup\",\"version\":1,\"createdAtEpochMs\":1,\"entries\":{\"a\":5}}") == null
+    )
+    check(
+        "decode rejects missing entries",
+        BackupCodec.decode("{\"format\":\"novelspeak-backup\",\"version\":1,\"createdAtEpochMs\":1}") == null
+    )
+    check("decode rejects empty", BackupCodec.decode("") == null)
+    check("decode rejects garbage", BackupCodec.decode("not json") == null)
+    val oversized = " ".repeat(BackupCodec.MAX_DECODE_BYTES + 16) + encoded
+    check("decode rejects oversized input", BackupCodec.decode(oversized) == null)
+
+    // ---- key classification (registry audited against Prefs getters) ----
+    fun kind(key: String) = BackupCodec.keyKind(key)
+    eq("kind int", kind("threads"), BackupCodec.KeyKind.INT)
+    eq("kind kokoro_sid int", kind("kokoro_sid"), BackupCodec.KeyKind.INT)
+    eq("kind float", kind("speed"), BackupCodec.KeyKind.FLOAT)
+    eq("kind bool", kind("nnapi"), BackupCodec.KeyKind.BOOLEAN)
+    eq("kind set", kind("adblock_allow_sites"), BackupCodec.KeyKind.STRING_SET)
+    eq("kind reader_off_sites set", kind("reader_off_sites"), BackupCodec.KeyKind.STRING_SET)
+    eq("kind string engine", kind("engine"), BackupCodec.KeyKind.STRING)
+    eq("kind string doc", kind("library_v1"), BackupCodec.KeyKind.STRING)
+    eq("kind string cast doc", kind("cast_v1"), BackupCodec.KeyKind.STRING)
+    eq("kind string shelf doc", kind("manga_shelf_v1"), BackupCodec.KeyKind.STRING)
+    eq("kind site rules prefix", kind("pron_rules_site_example.com"), BackupCodec.KeyKind.STRING)
+    eq("kind pocket path denied", kind("pocket_voice"), BackupCodec.KeyKind.DENY)
+    eq("kind tuning denied", kind("tuning_v3"), BackupCodec.KeyKind.DENY)
+    eq("kind unknown skipped", kind("some_future_key"), BackupCodec.KeyKind.SKIP)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)
