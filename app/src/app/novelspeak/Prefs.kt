@@ -147,6 +147,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(K_RECAP_BEFORE_NEXT, false)
         set(v) = sp.edit().putBoolean(K_RECAP_BEFORE_NEXT, v).apply()
 
+    /** Periodically check followed series for new chapters (Wi-Fi only, opt-in). */
+    var updateCheckEnabled: Boolean
+        get() = sp.getBoolean(K_UPDATE_CHECK_ENABLED, false)
+        set(v) = sp.edit().putBoolean(K_UPDATE_CHECK_ENABLED, v).apply()
+
+    /** Epoch seconds of the last completed update-check run (0 = never). */
+    var updateLastCheckSec: Int
+        get() = sp.getInt(K_UPDATE_LAST_CHECK_SEC, 0)
+        set(v) = sp.edit().putInt(K_UPDATE_LAST_CHECK_SEC, v).apply()
+
+    /** Series signatures already notified, newest last; capped by the writer. */
+    var updateNotified: Set<String>
+        get() = sp.getStringSet(K_UPDATE_NOTIFIED, emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(K_UPDATE_NOTIFIED, v).apply()
+
     /** "auto" follows the OCR script; "ltr"/"rtl" override the bubble reading order. */
     var mangaReadingDirection: String
         get() = sp.getString(K_MANGA_DIRECTION, "auto") ?: "auto"
@@ -476,6 +491,9 @@ class Prefs(ctx: Context) {
         private const val K_LAST_URL = "last_url"
         private const val K_FEED_LAST_URL = "feed_last_url"
         private const val K_RECAP_BEFORE_NEXT = "recap_before_next_chapter"
+        private const val K_UPDATE_CHECK_ENABLED = "update_check_enabled"
+        private const val K_UPDATE_LAST_CHECK_SEC = "update_last_check_sec"
+        private const val K_UPDATE_NOTIFIED = "update_check_notified"
 
         val FONT_FAMILIES = setOf("serif", "sans", "dyslexic")
         val READER_THEMES = setOf("dark", "sepia", "light")
