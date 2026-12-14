@@ -766,11 +766,17 @@ class SettingsActivity : Activity() {
         ) {
             exportBackup()
         })
+        diagnosticsActions.addView(pillButton(
+            "Restore backup", primary = false, contentDescription = "Restore backup"
+        ) {
+            startBackupRestorePicker()
+        })
         diagnosticsCard.addView(diagnosticsActions)
         diagnosticsCard.addView(note(
             "Export backup saves your library, reading positions and rules to Downloads as a " +
-                "JSON file (restore arrives in a later release). It never leaves the device " +
-                "unless you share the file yourself."
+                "JSON file. It never leaves the device unless you share the file yourself. " +
+                "Restore backup applies such a file after a confirmation; path-like and " +
+                "unknown entries are refused."
         ))
         diagnosticsCard.addView(note(
             "No account, no analytics, no ads. The only network use is pages you open, neural " +
@@ -1705,7 +1711,12 @@ class SettingsActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_CLONE_IMPORT || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == REQ_BACKUP_IMPORT) {
+            data?.data?.let { startBackupRestore(it) }
+            return
+        }
+        if (requestCode != REQ_CLONE_IMPORT) return
         val uri = data?.data ?: return
         Thread({
             val dir = java.io.File(filesDir, "clones").apply { mkdirs() }
@@ -2462,6 +2473,83 @@ class SettingsActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    private fun startBackupRestorePicker() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        try {
+            startActivityForResult(pick, REQ_BACKUP_IMPORT)
+        } catch (t: Throwable) {
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Reads (bounded) and decodes a picked backup on a worker thread, then confirms. */
+    private fun startBackupRestore(uri: Uri) {
+        Thread({
+            val bytes = readBackupBytes(uri)
+            val decoded = bytes?.let { BackupCodec.decode(String(it, Charsets.UTF_8)) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (decoded == null) {
+                    status.text = "That file is not a readable NovelSpeak backup"
+                    Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val whenText = if (decoded.createdAtEpochMs > 0) {
+                    java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US)
+                        .format(java.util.Date(decoded.createdAtEpochMs))
+                } else {
+                    "unknown date"
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Restore backup?")
+                    .setMessage(
+                        "Backup from $whenText with ${decoded.entries.size} entries. " +
+                            "Restoring replaces your current settings, library, bookmarks " +
+                            "and shelf with this file's contents. This cannot be undone."
+                    )
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Restore") { _, _ ->
+                        applyBackupRestore(decoded)
+                    }
+                    .show()
+            }
+        }, "ns-backup-restore").start()
+    }
+
+    private fun readBackupBytes(uri: Uri): ByteArray? {
+        return try {
+            val input = contentResolver.openInputStream(uri) ?: return null
+            val out = java.io.ByteArrayOutputStream()
+            input.use { ins ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = ins.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > BackupCodec.MAX_DECODE_BYTES) return null
+                    out.write(buffer, 0, n)
+                }
+            }
+            out.toByteArray()
+        } catch (t: Throwable) {
+            DiagLog.exception(this, "backup restore read failed", t)
+            null
+        }
+    }
+
+    private fun applyBackupRestore(decoded: BackupCodec.Decoded) {
+        val (applied, skipped) = prefs.restoreBackupEntries(decoded.entries)
+        TtsOverrides.set(
+            PronunciationRules.toPairs(PronunciationRules.parse(prefs.pronunciationRules))
+        )
+        NovelSpeakApp.instance.reader.invalidateEngine()
+        status.text = "Restored $applied settings ($skipped skipped)"
+        Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+        build()
+    }
+
     /** Writes the versioned backup JSON to Downloads (API 29+), app-external dir below that. */
     private fun exportBackup() {
         val message = try {
@@ -2648,6 +2736,7 @@ class SettingsActivity : Activity() {
         const val PAGE_ENGINE = "ENGINE"
         const val REQ_CLONE_IMPORT = 47
         const val REQ_CLONE_RECORD = 48
+        const val REQ_BACKUP_IMPORT = 49
     }
 }
 
