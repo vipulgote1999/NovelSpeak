@@ -32,9 +32,10 @@ All releases are tagged and published with APK, AAB and checksums.
    sentence; keep the current block fallback.
 4. **Reading quality** — ultra-short lines and emotional range remain the open TTS quality
    work called out in the README.
-5. **Release and device-test automation** — one command for bump, build, verify, checksum,
-   tag and publish; reliable physical-device Maestro runs (the vivo driver currently hangs on
-   `inputText`/some hierarchy calls).
+5. **Device-test reliability** — reliable physical-device Maestro runs (the vivo driver
+   currently hangs on `inputText`/some hierarchy calls). Release automation shipped as
+   `tools/release.sh` (check/dry-run/publish, checksum notes, tag, push, gh release) with
+   `tools/release-test/run.sh` in the quick gate.
 
 ## Working agreement
 
