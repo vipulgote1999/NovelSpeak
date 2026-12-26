@@ -123,6 +123,35 @@ export KOTLIN_STDLIB="/path/to/kotlinc/lib/kotlin-stdlib.jar"
 
 7. Confirm the release page lists the APK, AAB and checksums and is marked **Latest**.
 
+## Automated release
+
+Once the version bump, `CHANGELOG.md` section, `docs/releases/v<version>.md` and
+README/goal updates are committed on a clean `main` synced with `origin/main`,
+`tools/release.sh` performs steps 3–7:
+
+```bash
+tools/release.sh --check   "$VERSION"   # local preflight only; no network/build
+tools/release.sh --dry-run "$VERSION"   # quick gate + build/verify/checksums; no mutation
+tools/release.sh --publish "$VERSION"   # checksum commit, tag, push, gh release --latest
+```
+
+- `--check` verifies clean `main`, manifest `versionName`/`versionCode`, strictly
+  increasing version/code versus the previous `v*` tag, changelog section, release-notes
+  file and artifact rows, and tag absence.
+- `--dry-run` also verifies `origin/main` sync, runs `tools/test-all.sh --quick`, builds
+  and verifies the signed APK/AAB (`apksigner`, `aapt2` badging, `zipalign -P 16`,
+  `jarsigner`), and prints the checksums without touching git or notes.
+- `--publish` additionally replaces the 64-hex/`TBD` cells on the APK and AAB rows of the
+  committed release notes with the freshly built hashes, commits that docs change, tags
+  `v<version>`, pushes `main` and the tag, creates the GitHub release with APK, AAB,
+  `SHA256SUMS` and `--latest`, then verifies the release is Latest with all three assets.
+
+It requires the release key environment (`~/.keys/novelspeak-release.env`), `gh` auth, the
+Android SDK build-tools 36.0.0, Kotlin 2.2+, and `python3`. It never prints passwords,
+force-pushes, or rewrites history; if anything fails before tagging nothing is pushed.
+The harness `tools/release-test/run.sh` runs in `tools/test-all.sh --quick` and covers
+preflight failures plus a full fake publish against a temporary git remote.
+
 ## Play Store upload
 
 1. Upload `build/NovelSpeak-$VERSION.aab` to the Play Console (internal testing first).
