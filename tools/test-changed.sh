@@ -51,6 +51,7 @@ printf '  %s\n' $FILES
 AREAS=()
 TAGS=()
 RUN_CHROME=0
+RUN_RELEASE=0
 ALL=0
 
 add_area() {
@@ -118,6 +119,9 @@ while IFS= read -r f; do
     tools/maestro/*|tools/test-page/*)
       add_tag smoke ui reading library settings home
       ;;
+    tools/release.sh|tools/release-test/*)
+      RUN_RELEASE=1
+      ;;
     docs/*|*.md|README*|CHANGELOG*|LICENSE|.gitignore)
       ;;
     *)
@@ -146,6 +150,12 @@ if [ "$RUN_CHROME" = 1 ]; then
   echo "Browser regressions:"
   bash tools/extract-test/run.sh || exit $?
   bash tools/adblock-test/procedural.sh || exit $?
+fi
+
+if [ "$RUN_RELEASE" = 1 ]; then
+  echo
+  echo "Release tooling regression:"
+  bash tools/release-test/run.sh || exit $?
 fi
 
 if [ "${#TAGS[@]}" -gt 0 ]; then
