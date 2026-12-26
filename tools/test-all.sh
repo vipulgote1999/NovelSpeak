@@ -60,6 +60,14 @@ for script in tools/extract-test/run.sh tools/manga-extract-test/run.sh tools/ad
   fi
 done
 
+echo
+echo "== Tooling regressions"
+if bash tools/release-test/run.sh; then
+  :
+else
+  exit $?
+fi
+
 if [ "$QUICK" = 1 ]; then
   echo
   echo "== Device tests skipped (--quick)"
