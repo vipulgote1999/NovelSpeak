@@ -6,6 +6,13 @@ All notable changes to NovelSpeak are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Release automation.** `tools/release.sh` validates the committed version bump,
+  changelog and release notes, runs the quick gate, builds and verifies the signed APK/AAB,
+  and in `--publish` mode updates the checksum rows, commits them, tags, pushes and
+  publishes the GitHub release as Latest. Its regression harness runs in the quick gate.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added
